@@ -249,6 +249,7 @@ Findings from `design/enhancement-plan.md`; issues #18-#27 (milestone
   bytes — blocked on a shared path-canonicalisation library and a
   loader-narrowing answer neither of which exist yet; see issue #19
   and enhancement-plan.md §11 items 1-2), #20, #21, #22, #24.
+- `src/pdxfs_txn.pdx` (1.3.1, paideia-os #2776): `pdxfs_txn_begin(parent_slot, mode)` agrees with syscall-table row 70.
 
 ## Upstream substrate (paideia-os, at HEAD 2026-08-21)
 

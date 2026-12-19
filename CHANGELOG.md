@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 1.3.1 — 2026-12-19
+
+- `pdxfs_txn_begin` takes `(parent_slot, mode)`, matching paideia-os syscall-table row 70; the kernel now assigns the txn id (paideia-os #2776).
+
 ## 1.3.0 — 2026-09-13
 
 Wave N drain: rm#21, rm#29, rm#30, rm#31. One security fix

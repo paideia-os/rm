@@ -26,7 +26,7 @@
 // unrelated wave), not PdxFS ops. The actual R90-XREPO.010 PdxFS TXN
 // band is:
 //
-//   70   pdxfs_txn_open   (vol_slot, flags)                  -- LANDED
+//   70   pdxfs_txn_open   (parent_slot, mode)                -- LANDED
 //   104  pdxfs_txn_commit (cap_slot)                          -- LANDED
 //   105  pdxfs_txn_abort  (cap_slot)                          -- LANDED
 //   107  pdxfs_undo_write (cap_slot, inode_no, offset, len,
@@ -94,25 +94,13 @@ module PdxfsTxn = structure {
   pub let SYS_PDXFS_TXN_ABORT  : u64 = 105
   pub let SYS_PDXFS_UNDO_WRITE : u64 = 107
 
-  // ==========================================================================
-  // pdxfs_txn_begin(vol_slot, flags) -> txn_slot_or_errno
-  //
-  // Signature: pdxfs_txn_begin : (u64, u64) -> u64 !{mem, sysreg} @{}
-  // RDI (input):  vol_slot -- KIND_PDXFS_VOL cap slot the TXN opens
-  //               against (see caps.decl's KIND_PDXFS_VOL row).
-  // RSI (input):  flags    -- open-mode flags (kernel-side row shape;
-  //               opaque bitmask to this trampoline).
-  // RAX (output): fresh KIND_PDXFS_TXN cap slot (>= 0) on success,
-  //               negative-errno u64 on failure.
-  //
-  // Real syscall (sysno 70), landed R90-XREPO.010.M1-003 (paideia-os
-  // #2111 lineage; see design/user/syscall-table.md row 70). Arity 2,
-  // no r10 shuffle.
-  // ==========================================================================
+  // pdxfs_txn_begin(parent_slot, mode) -> txn_slot_or_errno: paideia-os
+  // design/user/syscall-table.md row 70; paideia-os canaries.tsv pins
+  // these bytes to the row's two arguments.
   pub let pdxfs_txn_begin : (u64, u64) -> u64 !{mem, sysreg} @{} =
-    fn (vol_slot: u64) (flags: u64) -> unsafe {
+    fn (parent_slot: u64) (mode: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "rm.R90 (rm#31) pdxfs_txn_begin trampoline. Real syscall (sysno 70 = sys_pdxfs_txn_open, design/user/syscall-table.md row 70; landed R90-XREPO.010). SysV arg1=rdi(vol_slot) + arg2=rsi(flags) map straight onto the SYSCALL arg registers -- arity 2, no r10 shuffle needed. Return: fresh KIND_PDXFS_TXN cap slot on success, negative-errno u64 on failure. Leaf; sysreg effect for the SYSCALL clobber (rcx, r11 per the amd64 fast-syscall convention). No push/pop parity to preserve. Encoder discipline: no test rN,rN, no wide cmp imm (no cmp at all in this leaf), no byte loads. No branch labels -> no reserved-label prefix required.",
+      justification: "Row 70 takes two arguments, which SysV already leaves in rdi and rsi, so the trampoline only names the sysno.",
       block: {
         mov rax, 70;                       // SYS_PDXFS_TXN_OPEN
         syscall;

@@ -12,7 +12,7 @@
 //
 // The full-ripeness walk sequence (post-substrate landing) is:
 //
-//   (1) sys_pdxfs_txn_open(mode=MODIFY, snap_gen=<current>)
+//   (1) sys_pdxfs_txn_open(parent_slot, mode=MODIFY)
 //         → open one KIND_PDXFS_TXN cap that spans the WHOLE walk.
 //           Atomicity is the load-bearing invariant: a partial rm
 //           never leaves half-deleted state (see design/tooling/
