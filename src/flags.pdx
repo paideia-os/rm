@@ -304,9 +304,9 @@ module Flags = structure {
       // (libpdx-argv src/parser.pdx L292-313 inline-toggles
       // ParsedArgs::emit_schema for it, regardless of FlagSpec
       // registration). rm itself has no state change to make here —
-      // schema.pdx binds the fd 1 semantic-pipe unconditionally at
-      // rm_main entry — but the name must be recognised to stay out
-      // of the ENH-007 unknown-flag path. Any tail mismatch is a real
+      // every removal emits its RemoveRecord@0.1 regardless — but the
+      // name must be recognised to stay out of the ENH-007 unknown-flag
+      // path. Any tail mismatch is a real
       // unknown → flags_scan_unknown.
       flags_try_pdx_schema:
         xor rax, rax; mov_b rax, [rdx + 1];  cmp rax, 0x64; jne flags_scan_unknown;  // 'd'

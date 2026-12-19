@@ -55,7 +55,6 @@ verify_hash   = manifest.pdxsig[hash].value
 
 [deps]
 libpdx-argv          = ^0.1
-libpdx-semantic-pipe = ^0.2
 libpdx-audit         = ^0.2
 libpdx-elevate       = ^0.1
 

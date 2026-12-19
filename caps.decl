@@ -26,7 +26,7 @@
 #   KIND_PDXFS_FILE (write, <target-parent>)     -- default-branch unlink
 #   KIND_PDXFS_FILE (rmdir, <target-parent>)     -- -r branch top-level rmdir
 #   KIND_VOLUME     (write, <root>)              -- txn parent (1.3.2, paideia-os #2778)
-#   KIND_IPC_ENDPOINT                            -- semantic-pipe + audit
+#   KIND_IPC_ENDPOINT                            -- audit
 #
 # KIND_VOLUME is the root volume's kernel-held cap, which any task may name
 # (paideia-os design/kernel/pdxfs-syscalls.md §4); nothing is seeded for it.
@@ -56,12 +56,10 @@
 # Semantic-pipe emit (v1.2.0 #22)
 # -------------------------------
 #
-# The KIND_IPC_ENDPOINT row covers both the M3-001 RemoveRecord@0.1
-# schema emit via libpdx-semantic-pipe AND the M3-002 audit-broker
-# send via libpdx-audit. v1.2.0 (#22) additionally fires these
-# hooks from RmWalk::walk_recursive for the -r top-level target
-# (previously only rm_process_one fired them). No new cap slot; the
-# existing declaration covers both call sites.
+# The KIND_IPC_ENDPOINT row covers the M3-002 audit-broker send via
+# libpdx-audit. RemoveRecord@0.1 goes to syscall 115, which takes no
+# cap (1.3.4). v1.2.0 (#22) additionally fires both hooks from
+# RmWalk::walk_recursive for the -r top-level target.
 
 requires:
   - KIND_USER
@@ -70,8 +68,8 @@ requires:
   - KIND_VOLUME     (write, <root>)
   - KIND_IPC_ENDPOINT
 
-# Declared output schemas -- the semantic-pipe schemas rm emits on
-# its stdout. RemoveRecord@0.1 fires from rm_process_one's default
+# Declared output schemas -- the records rm sends to the semantic
+# ring. RemoveRecord@0.1 fires from rm_process_one's default
 # branch AND (v1.2.0 #22) from walk_recursive's -r top-level target.
 declares_output_schemas:
   - RemoveRecord@0.1

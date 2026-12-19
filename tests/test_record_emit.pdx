@@ -1,0 +1,155 @@
+// record_emit reaches row 115 under RemoveRecord@0.1's tag with a 40-byte frame holding the five
+// lanes in wire order, returns the syscall's answer, and moves the counter that answer selects.
+// host-test: wrap semantic_send
+
+module TestRecordEmit = structure {
+
+  pub let TRE_PATH : [u8; 9] = "/tmp/a.b\0"
+
+  pub let mut _tre_schema : u64      = uninit @align(8)
+  pub let mut _tre_len    : u64      = uninit @align(8)
+  pub let mut _tre_frame  : [u64; 5] = uninit @align(8)   // the bytes the kernel would copy
+  pub let mut _tre_answer : u64      = uninit @align(8)   // what the stand-in syscall returns
+
+  pub let __wrap_semantic_send : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (schema: u64) (record_ptr: u64) (record_len: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Copies row 115's frame out of the caller's buffer, as the kernel would, in place of the syscall.",
+      block: {
+        mov [rip + _tre_schema], rdi;
+        mov [rip + _tre_len], rdx;
+        lea r11, [rip + _tre_frame];
+        mov rax, [rsi + 0];   mov [r11 + 0], rax;
+        mov rax, [rsi + 8];   mov [r11 + 8], rax;
+        mov rax, [rsi + 16];  mov [r11 + 16], rax;
+        mov rax, [rsi + 24];  mov [r11 + 24], rax;
+        mov rax, [rsi + 32];  mov [r11 + 32], rax;
+        mov rax, [rip + _tre_answer];
+        ret
+      }
+    }
+
+  // tre_run(answer) -> 0 when one emit of TRE_PATH framed correctly and bumped only the counter
+  // answer selects (record_emit_count on 0, record_emit_err_count otherwise), else 1.
+  pub let tre_run : (u64) -> u64 !{mem} @{} =
+    fn (answer: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "rbx=answer, r12=&TRE_PATH; distinct lane values catch a swapped or dropped lane.",
+      block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        mov [rip + _tre_answer], rdi;
+        xor eax, eax;
+        mov [rip + _tre_schema], rax;
+        mov [rip + _tre_len], rax;
+        lea r11, [rip + _tre_frame];
+        mov rax, 0x7777;
+        mov [r11 + 16], rax;             // size must come back as 0
+        call schema_reset;
+
+        lea r12, [rip + TRE_PATH];
+        mov rdi, r12;
+        mov rsi, 8;                      // target_len
+        mov rdx, 1;                      // was_dir
+        mov rcx, 0x5A5A;                 // trash_handle
+        call record_emit;
+        cmp rax, rbx;
+        jne tre_run_bad;
+
+        // The tag spells SCHEMA_LABEL's first seven bytes, most significant first, over version byte 1.
+        lea rsi, [rip + SCHEMA_LABEL];
+        lea rdi, [rip + _tre_schema];
+        xor ecx, ecx;
+        mov r8, 7;
+      tre_run_tag_next:
+        xor eax, eax;
+        mov_b rax, [rsi + rcx];
+        xor edx, edx;
+        mov_b rdx, [rdi + r8];
+        cmp rax, rdx;
+        jne tre_run_bad;
+        add rcx, 1;
+        sub r8, 1;
+        cmp r8, 0;
+        jne tre_run_tag_next;
+        xor eax, eax;
+        mov_b rax, [rdi + 0];
+        cmp rax, 1;
+        jne tre_run_bad;
+        mov rax, [rip + _tre_len];
+        cmp rax, 40;                     // the five lanes checked below
+        jne tre_run_bad;
+
+        lea r11, [rip + _tre_frame];
+        mov rax, [r11 + 0];
+        cmp rax, r12;
+        jne tre_run_bad;
+        mov rax, [r11 + 8];
+        cmp rax, 8;
+        jne tre_run_bad;
+        mov rax, [r11 + 16];
+        cmp rax, 0;
+        jne tre_run_bad;
+        mov rax, [r11 + 24];
+        cmp rax, 1;
+        jne tre_run_bad;
+        mov rax, [r11 + 32];
+        cmp rax, 0x5A5A;
+        jne tre_run_bad;
+
+        // Exactly one counter moved, and it is the one the answer selects.
+        mov rax, [rip + record_emit_count];
+        mov rcx, [rip + record_emit_err_count];
+        mov rdx, rax;
+        add rdx, rcx;
+        cmp rdx, 1;
+        jne tre_run_bad;
+        cmp rbx, 0;
+        jne tre_run_refused;
+        cmp rax, 1;
+        jne tre_run_bad;
+        jmp tre_run_ok;
+      tre_run_refused:
+        cmp rcx, 1;
+        jne tre_run_bad;
+      tre_run_ok:
+        xor eax, eax;
+        jmp tre_run_out;
+      tre_run_bad:
+        mov rax, 1;
+      tre_run_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let record_emit_case_sent : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "An accepted record counts as emitted.",
+      block: {
+        sub rsp, 8;
+        xor edi, edi;
+        call tre_run;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  pub let record_emit_case_refused : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "A refusal comes back as is and counts as an emit error.",
+      block: {
+        sub rsp, 8;
+        mov rdi, 0xFFFFFFFFFFFFFFEA;     // -EINVAL
+        call tre_run;
+        add rsp, 8;
+        ret
+      }
+    }
+}

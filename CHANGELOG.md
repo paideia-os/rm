@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 1.3.4 — 2026-12-19
+
+- `RemoveRecord@0.1` goes to the kernel's semantic ring through syscall 115 (`Pipe::semantic_send`), as cp and mv send theirs; the libpdx-semantic-pipe dependency and the fd 1 bind are gone (paideia-os #2786). L1: `tests/test_record_emit.pdx`.
+
 ## 1.3.3 — 2026-12-19
 
 - Every rm constant has one definition (paideia-os #2783): `EXIT_*` in Main, `VERBOSE_PREFIX`/`NEWLINE` in Print, `ELCC_*`/`ELVC_OK` only in libpdx-elevate, loaded by name; the M4 scenarios' messages are module-private. The image still lacks libpdx-elevate's kernel-side symbols and libpdx-semantic-pipe.

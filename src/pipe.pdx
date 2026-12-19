@@ -1,0 +1,19 @@
+// The semantic-ring trampoline (paideia-os design/user/syscall-table.md row 115). It sits apart
+// from Schema so the L1 suite can stand in for the syscall with `--wrap=semantic_send`.
+
+module Pipe = structure {
+
+  pub let SYS_SEMANTIC_SEND : u64 = 115
+
+  // semantic_send(schema, record_ptr, record_len) -> 0 or -errno.
+  pub let semantic_send : (u64, u64, u64) -> u64 !{mem, sysreg} @{} =
+    fn (schema: u64) (record_ptr: u64) (record_len: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {},
+      justification: "Row 115 takes its three arguments where SysV leaves them and names no cap: the kernel copies the record into its global ring before returning.",
+      block: {
+        mov rax, SYS_SEMANTIC_SEND;
+        syscall;
+        ret
+      }
+    }
+}

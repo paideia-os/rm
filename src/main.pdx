@@ -125,7 +125,7 @@ module Main = structure {
   pub let rm_main : (u64, u64) -> u64 !{mem, sysreg} @{} =
     fn (argc: u64) (argv: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "rm.M3-002 + ENH-007 (issue #25) rm_main. Entry point invoked by the paideia-as loader stub with argc in rdi + argv in rsi. Flow: reset (ParsedArgs + RmRemove umbrella which zeroes every M3 module's observability including audit) → audit_pre (envelope open, so every exit path can journal a commit) → parse → scan flags (ENH-007: check flags_scan return for unknown-flag rejection) → schema_bind_stdout (M3-001) → validate positional count → dispatch to RmRemove::rm_remove_body → audit_post (envelope close with exit code). 2-push prologue (rbx=argv, r12=argc) plus a `sub rsp, 8` reserved pad keeps rsp%16 == 0 at every nested call site; the pad slot at [rsp+0] is also used by the ENH-007 unknown-flag path to spill the name length across the second print_err call (the flow is diagnostic-only, so the pad's original 'reserved' status is preserved — nothing else touches [rsp+0]). rbx preserved across every nested call by SysV callee-save; r12 preserved through dispatch and re-purposed at (i) the ENH-007 unknown-flag path to hold the name pointer across strlen_nul + 3 print_err calls (argc no longer needed after parse_argv returned), and (ii) the epilogue to hold the exit code across the RmAudit::audit_post call. Parse-fail path: print PARSE_FAIL_MSG on stderr; set rax = EXIT_USAGE; audit_post commits with exit=2. ENH-007 unknown-flag path: emit `rm: unknown option: ` + `-`/`--` + name + `\\n` in four sys_writes on fd 2, set rax = EXIT_USAGE, jmp epilogue. Zero-positional path: print USAGE_MSG on stderr; set rax = EXIT_USAGE; audit_post commits with exit=2. Otherwise: dispatch on pos_ptrs[0], audit_post commits with rm_remove_body's rax. All immediates within cmp reg,imm ≤ 0x7FFFFFFF. remove_reset hoisted to top of body so audit_pre's audit_id_slot survives the reset envelope; if audit_pre came before remove_reset the zero would clobber the id. Return: pop pad, pop r12, pop rbx, ret with rax carrying the exit code preserved across audit_post via r12.",
+      justification: "Resets, opens the audit envelope, parses argv, rejects unknown flags and a missing operand, removes each target, then closes the envelope with the exit code. remove_reset runs before audit_pre so it cannot clobber audit_id_slot; r12 carries the exit code across audit_post.",
       block: {
         // Prologue: preserve argc/argv, align stack.
         push rbx;                              // rsp%16: 8 → 0
@@ -218,12 +218,6 @@ module Main = structure {
         jmp rm_main_epilogue;
 
       rm_main_flags_ok:
-        // Step 4b (M3-001): bind fd 1 to the RemoveRecord@0.1 schema.
-        // Failure is non-fatal at M3 (see schema.pdx §Substrate-and-
-        // broker note); observability lives in schema_bind_ok /
-        // schema_bind_attempts.
-        call schema_bind_stdout;
-
         // Step 5: check pos_count. rax = ParsedArgs::pos_count.
         lea r11, [rip + pos_count];
         mov rax, [r11];

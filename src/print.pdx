@@ -16,11 +16,8 @@
 // and fd 2 to the UART driver, which is what M1 needs for a runnable
 // rm before any real console driver arrives.
 //
-// M3 replaces the raw-text emission with libpdx-semantic-pipe records
-// (RemoveRecord[] over the pipe layer). The Print module survives —
-// libpdx-semantic-pipe still calls into print_str for its text
-// fallback on --no-schema — but rm_remove_body's stdout emission
-// switches to a schema builder instead.
+// The typed RemoveRecord@0.1 travels separately (Schema::record_emit);
+// this module stays the human-readable channel.
 //
 // paideia-as compliance
 // ---------------------

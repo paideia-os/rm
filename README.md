@@ -20,7 +20,7 @@ removal is *journaled before it is destructive*: each target is moved into
 the per-user trash subtree inside a single PdxFS v1 transaction, tagged with
 a 24-hour retention deadline, and described by a 6-lane undo record, so
 `undo` can put it back for as long as the deadline holds. Every target also
-produces a `RemoveRecord@0.1` on the semantic-pipe stream and an entry in the
+produces a `RemoveRecord@0.1` on the kernel's semantic ring and an entry in the
 destructive-op audit envelope opened by `libpdx-audit` before any user-visible
 output. `--wipe` is the one path that deliberately forgoes all of that.
 
@@ -138,8 +138,7 @@ elevate_check_and_request  : (u64) -> u64           !{mem} @{}
 audit_pre                  : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 audit_record_target        : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 audit_post                 : (u64) -> u64           !{mem, sysreg} @{cap, sched}
-schema_bind_stdout         : () -> u64              !{mem, sysreg} @{cap}
-record_emit                : (u64, u64, u64, u64) -> u64  !{mem, sysreg} @{cap}
+record_emit                : (u64, u64, u64, u64) -> u64  !{mem, sysreg} @{}
 undo_write                 : (u64, u64, u64, u64) -> u64  !{mem} @{}
 retention_attach           : (u64) -> ()            !{mem, sysreg} @{}
 wipe_emit                  : (u64) -> ()            !{mem, sysreg} @{}
@@ -223,9 +222,9 @@ Observability slots: `audit_id_slot`, `audit_begin_ok`, `audit_begin_err`,
 Audit failure is observability-only at 1.0.0 — rm does not yet gate its output
 on a proven audit trail, because no audit broker is running at paideia-os HEAD.
 
-**`RemoveRecord@0.1`** — `src/schema.pdx`, bound to fd 1 at start-of-run by
-`schema_bind_stdout` and emitted per target by `record_emit`. Five 8-byte
-lanes, 40 bytes (`RECORD_BYTES`), one in flight per process:
+**`RemoveRecord@0.1`** — `src/schema.pdx`, emitted per target by `record_emit`
+through syscall 115 (`Pipe::semantic_send`) under the tag `REMOVE_RECORD_SCHEMA`.
+Five 8-byte lanes, 40 bytes (`RECORD_BYTES`):
 
 | Offset | Field | Type | Notes |
 |--------|-------|------|-------|
@@ -264,7 +263,6 @@ to `sys_pdxfs_undo_append`.
 - [libpdx-argv](https://github.com/paideia-os/libpdx-argv) — the flag grammar and `ParsedArgs` surface rm parses against.
 - [libpdx-audit](https://github.com/paideia-os/libpdx-audit) — the three-call destructive-op audit envelope.
 - [libpdx-elevate](https://github.com/paideia-os/libpdx-elevate) — the per-operation elevate client rm calls on a `/system/` target.
-- [libpdx-semantic-pipe](https://github.com/paideia-os/libpdx-semantic-pipe) — schema binding and record send for `RemoveRecord@0.1`.
 - [mv](https://github.com/paideia-os/mv) — cross-subtree rename under one TXN.
 - [cp](https://github.com/paideia-os/cp) — the mirror-image write path, also journaled.
 

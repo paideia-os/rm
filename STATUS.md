@@ -252,6 +252,7 @@ Findings from `design/enhancement-plan.md`; issues #18-#27 (milestone
 - `src/pdxfs_txn.pdx` (1.3.1, paideia-os #2776): `pdxfs_txn_begin(parent_slot, mode)` agrees with syscall-table row 70.
 - 1.3.2 (paideia-os #2778): `Pdxfs::pdxfs_txn_open_root` opens from the root volume's cap; no rm path opens a txn yet. L1: `tests/test_txn_root.pdx`.
 - 1.3.3 (paideia-os #2783): no duplicate symbols; the link still misses libpdx-elevate's kernel-side symbols and libpdx-semantic-pipe.
+- 1.3.4 (paideia-os #2786): `RemoveRecord@0.1` goes through syscall 115; rm's own objects leave no symbol undefined. L1: `tests/test_record_emit.pdx`.
 
 ## Upstream substrate (paideia-os, at HEAD 2026-08-21)
 

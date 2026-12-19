@@ -19,7 +19,7 @@
 # pkgs.paideia-os/main/).
 
 name          = rm
-version       = 1.3.3
+version       = 1.3.4
 kind          = tool
 entry         = RmMain::rm_main
 output        = build-out/rm
@@ -48,7 +48,8 @@ sources:
   - src/pdxfs_txn.pdx             # PdxfsTxn: R90 TXN trampolines begin/add_unlink/commit/abort/status/free (rm#31)
   - src/retention.pdx             # RmRetention::retention_attach (M2-003)
   - src/wipe.pdx                  # RmWipe::wipe_emit (M2-004 + v1.2.0 #32 pdxfs_unlink)
-  - src/schema.pdx                # RmSchema: RemoveRecord@0.1 bind + emit (M3-001)
+  - src/schema.pdx                # Schema: RemoveRecord@0.1 emit (M3-001)
+  - src/pipe.pdx                  # Pipe: sysno-115 semantic_send trampoline
   - src/audit.pdx                 # RmAudit: audit_pre + audit_record_target + audit_post (M3-002)
   - src/undo.pdx                  # RmUndo: PdxFS v1 undo record composition (M3-003)
   - src/elevate.pdx               # RmElevate: /system/ elevate hop via libpdx-elevate (M3-004)
@@ -59,14 +60,14 @@ sources:
 
 # --- Library dependencies -----------------------------------------------
 # Only libpdx-argv at M1 (main uses it to parse flags + positionals).
-# libpdx-audit lands at M3-002; libpdx-elevate at M3-004; libpdx-
-# semantic-pipe at M3-001. libpdx-cap is not a direct dep at M1 — the
+# libpdx-audit lands at M3-002; libpdx-elevate at M3-004. RemoveRecord
+# goes straight to syscall 115 (src/pipe.pdx), so no semantic-pipe
+# library. libpdx-cap is not a direct dep at M1 — the
 # exec-time manifest verify against caps.decl is loader-side, not tool-
 # side, until libpdx-cap.M2 lands the CAP_MANIFEST_MISSING / EXTRA
 # logic (this matches the pkg / doc / shell M1 discipline).
 deps:
   - libpdx-argv @ ^0.1
-  - libpdx-semantic-pipe @ ^0.2
   - libpdx-audit @ ^0.2
   - libpdx-elevate @ ^0.1
 
