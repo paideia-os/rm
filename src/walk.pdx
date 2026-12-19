@@ -231,27 +231,6 @@ module Walk = structure {
         mov rdi, rbx;
         call retention_attach;
 
-        // undo_write(target_ptr, target_len, was_dir=1, trash_handle=0).
-        // was_dir=1 is a conservative default for the -r branch (the
-        // top-level target is usually a directory; the R42 substrate
-        // transition upgrades this to a real stat lookup).
-        mov rdi, rbx;
-        mov rsi, r12;
-        mov rdx, 1;                            // was_dir = 1
-        xor rcx, rcx;                          // trash_handle = 0
-        call undo_write;
-
-        // record_emit(target_ptr, target_len, was_dir=1, trash_handle=0).
-        mov rdi, rbx;
-        mov rsi, r12;
-        mov rdx, 1;                            // was_dir = 1
-        xor rcx, rcx;                          // trash_handle = 0
-        call record_emit;
-
-        // audit_record_target(target_ptr).
-        mov rdi, rbx;
-        call audit_record_target;
-
         // ---- v1.2.0 (#32) real-body: unlink then rmdir fallback --------
         // Try unlink first (handles the file-target case, e.g.
         // `rm -r foo.txt`); on non-zero return try rmdir (handles the
@@ -283,6 +262,29 @@ module Walk = structure {
         add rax, 1;
         mov [r11], rax;
         // fallthrough
+
+        // The removal came first, so the record and undo entry describe one that happened.
+        // undo_write(target_ptr, target_len, was_dir=1, trash_handle=0).
+        // was_dir=1 is a conservative default for the -r branch (the
+        // top-level target is usually a directory; the R42 substrate
+        // transition upgrades this to a real stat lookup).
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, 1;                            // was_dir = 1
+        xor rcx, rcx;                          // trash_handle = 0
+        call undo_write;
+
+        // record_emit(target_ptr, target_len, was_dir=1, trash_handle=0).
+        mov rdi, rbx;
+        mov rsi, r12;
+        mov rdx, 1;                            // was_dir = 1
+        xor rcx, rcx;                          // trash_handle = 0
+        call record_emit;
+
+        // audit_record_target(target_ptr).
+        mov rdi, rbx;
+        call audit_record_target;
+
 
       walk_done_ok:
         // Epilogue: undo pad, restore r12 + rbx, load exit code 0.

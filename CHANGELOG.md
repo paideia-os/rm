@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.0.1 — 2026-12-19
+
+- The RemoveRecord, undo entry, audit line and removed count follow a successful unlink or rmdir; a refused one (a lapsed grant included) leaves none of them.
+
 ## 2.0.0 — 2026-12-19
 
 - Elevation goes through libpdx-elevate 3.1's ring-3 client (paideia-os #2797): a `/system/` target asks the broker for `ELVU_KIND_PDXFS_ADMIN` on the caps seeded in `_init_caps` (slots 10/11, reply endpoint 32); `pdxfs_unlink`/`pdxfs_rmdir` re-check the grant, `rm_remove_body` releases it after each target, and a lapsed grant exits 13. `RmRCap` and its derive/cascade wrap are gone. L1: `tests/test_elevate_gate.pdx`.

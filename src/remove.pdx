@@ -689,6 +689,17 @@ module Remove = structure {
         mov rdi, rbx;                          // arg = target_ptr
         call retention_attach;
 
+        // The unlink comes first: a refused one leaves no record, undo entry or count behind.
+        mov rdi, rbx;
+        mov rsi, r12;
+        call pdxfs_unlink;
+        cmp rax, 0;
+        jne rm_process_unlink_err;
+        lea r11, [rip + rm_real_unlink_ok];
+        mov rax, [r11];
+        add rax, 1;
+        mov [r11], rax;
+
         // ---- M3-003: undo write (default path only — wipe leaves no
         //              trash entry so no undo record applies) ---------
         mov rdi, rbx;                          // target_ptr
@@ -729,26 +740,6 @@ module Remove = structure {
       rm_process_m2_suffix_print:
         call print_str;
 
-        // ---- v1.2.0 (#32) real-body: pdxfs_unlink on resolved path ----
-        // Only the default (non-wipe, non-dry-run) path reaches here.
-        // Wipe path jumps to rm_process_done_ok BEFORE M2 suffix and
-        // has its own pdxfs_unlink inside wipe_emit. Dry-run also
-        // bypasses this by jumping to done_ok before the M2 suffix.
-        //
-        // Args: rdi = rbx (resolved target_ptr), rsi = r12 (target_len).
-        // Return: 0 on success, negative-errno u64 on failure. The
-        // ok/err counters are the observability signal; the process
-        // exit stays EXIT_OK (v1.0/v1.1 shape preserved until the R42
-        // substrate lands full trash-move error propagation).
-        mov rdi, rbx;
-        mov rsi, r12;
-        call pdxfs_unlink;
-        cmp rax, 0;
-        jne rm_process_unlink_err;
-        lea r11, [rip + rm_real_unlink_ok];
-        mov rax, [r11];
-        add rax, 1;
-        mov [r11], rax;
         jmp rm_process_done_ok;
 
       rm_process_unlink_err:
@@ -756,7 +747,7 @@ module Remove = structure {
         mov rax, [r11];
         add rax, 1;
         mov [r11], rax;
-        // fallthrough
+        jmp rm_process_done;
 
       rm_process_done_ok:
         // Bump per-target counter; M4 smoke reads this back.
@@ -765,7 +756,7 @@ module Remove = structure {
         add rax, 1;
         mov [r11], rax;
 
-        // Epilogue.
+      rm_process_done:
         add rsp, 8;                            // undo pad
         pop r12;
         pop rbx;
