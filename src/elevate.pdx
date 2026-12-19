@@ -82,13 +82,7 @@
 // ---------------------
 //   - Module RmElevate (PascalCase basename).
 //   - No test mnemonic; every zero-check via cmp reg, 0.
-//   - Every cmp reg, imm ≤ 0x7FFFFFFF. ELVC_STUB (0xFFFFEA00 =
-//     4294961152) fits imm32 (< 0x7FFFFFFF requires check: 0xFFFFEA00
-//     = 4294961152 > 0x7FFFFFFF = 2147483647 — so ELVC_STUB is staged
-//     in r11 via mov r11, imm64 before the compare, per the paideia-
-//     as r11 imm64 sweep discipline).
-//   - r11 is scratch (used for every lea AND for the ELVC_STUB imm64
-//     stage; uses are sequential).
+//   - r11 is scratch (every lea; uses are sequential).
 //   - Byte reads via xor rax, rax; mov_b rax, [ptr] (the /system/
 //     prefix scan).
 //   - elevate_check_and_request prologue: 1-push (rbx) preserves
@@ -119,24 +113,8 @@ module Elevate = structure {
   pub let RE_PROCEED : u64 = 0
   pub let RE_BLOCKED : u64 = 1
 
-  // Retained for source-compat / historical reference only. ELVC_OK
-  // (0) is still a live libpdx-elevate convention (elevate_client_
-  // require's own success code). ELVC_STUB is the RETIRED seam-stub
-  // sentinel elevate_client_request_norealize (the renamed twin of
-  // the retired elevate_client_request) still returns on its own
-  // permissive path; LE-001 (rm#29) no longer calls that function
-  // from this module, so ELVC_STUB is no longer matched against
-  // anywhere below.
-  pub let ELVC_OK   : u64 = 0
-  pub let ELVC_STUB : u64 = 0xFFFFEA00
-
-  // LE-001 (rm#29): kind constant for the mint_ctx_buf's target_cap_
-  // kind slot. Mirrors libpdx-elevate ElevateClientCap::ELCC_KIND_
-  // ELEVATE_CHANNEL (0x191) — rm's /system/ gate mints a channel-only
-  // credential, not a delegated downstream capability (see the file
-  // header LE-001 section for why target_cap_rights stays 0).
-  pub let ELCC_KIND_ELEVATE_CHANNEL : u64 = 0x191
-  pub let ELCC_MAX_ROWS             : u64 = 16
+  // ELCC_KIND_ELEVATE_CHANNEL and ELCC_MAX_ROWS are libpdx-elevate's (ElevateClientCap): the
+  // /system/ gate mints a channel-only credential, so target_cap_rights stays 0.
 
   // -- .bss scratch buffers + observability slots -----------------------
   //
@@ -210,25 +188,15 @@ module Elevate = structure {
   //   (2) Byte-by-byte compare target_ptr[0..8] against SYSTEM_PREFIX.
   //         On any mismatch (or short target — NUL before byte 8),
   //         return RE_PROCEED without an elevate call.
-  //   (3) On full 8-byte match: bump elevate_needed_count and call
-  //         ElevateClient::elevate_client_request(caps=0, dur=0,
-  //           req_buf=&_elevate_req_buf, reply_buf=&_elevate_reply_buf).
-  //   (4) Snapshot the return into elevate_last_ret; classify:
-  //         rax == ELVC_OK   (0)            → bump ok_count, RE_PROCEED
-  //         rax == ELVC_STUB (0xFFFFEA00)   → bump ok_count, RE_PROCEED
-  //         otherwise                        → bump err_count, RE_BLOCKED
+  //   (3) On full 8-byte match: bump elevate_needed_count, then
+  //         elevate_client_acquire and, on a row id, elevate_client_require.
+  //   (4) Both succeed → bump ok_count, RE_PROCEED; else err_count, RE_BLOCKED.
   //
   // Register plan (1-push + no pad; 1 nested call at aligned rsp):
   //   rbx = target_ptr    (preserved across the scan + elevate call)
   //   rcx = prefix scan index (0..8)
   //   rax = byte load / elevate return / counter scratch
-  //   r11 = lea scratch (SYSTEM_PREFIX + .bss slots + ELVC_STUB imm64)
-  //
-  // Entry rsp % 16 == 8 → push rbx → rsp % 16 == 0 for the nested
-  // elevate_client_request call. ELVC_STUB exceeds imm32 and is
-  // staged in r10 via mov r10, imm64 before the compare (r11 is being
-  // used for the .bss slot access at that point; r10 is caller-save
-  // and free).
+  //   r11 = lea scratch (SYSTEM_PREFIX + .bss slots)
   //
   // Byte-load discipline (#1248 mitigation): xor rax, rax; mov_b rax,
   // [rbx + rcx]. Prefix byte compares in cmp rax, imm8 form.
@@ -292,7 +260,7 @@ module Elevate = structure {
         mov [r10 + 0], rax;                    // parent_ep_slot = 0
         mov [r10 + 8], rax;                    // request_id = 0
         mov [r10 + 16], rax;                   // requester_pid = 0
-        mov rax, 0x191;                        // ELCC_KIND_ELEVATE_CHANNEL
+        mov rax, ELCC_KIND_ELEVATE_CHANNEL;
         mov [r10 + 24], rax;                   // target_cap_kind
         xor rax, rax;
         mov [r10 + 32], rax;                   // target_cap_rights = 0
@@ -312,10 +280,10 @@ module Elevate = structure {
         lea r11, [rip + elevate_last_ret];
         mov [r11], rax;
 
-        // row_id valid iff rax < ELCC_MAX_ROWS (16); every error code
+        // row_id valid iff rax < ELCC_MAX_ROWS; every error code
         // is >= 0xFFFFEA00 (elevate_client_acquire's RETURN
         // DISCRIMINATION). No valid row_id -> nothing to re-assert.
-        cmp rax, 16;
+        cmp rax, [rip + ELCC_MAX_ROWS];
         jae re_blocked;
 
         // ElevateClient::elevate_client_require(row_id, needed_caps=0)

@@ -60,10 +60,7 @@
 
 module Remove = structure {
 
-  // -- Exit codes shared with RmMain -----------------------------------
-  pub let EXIT_OK             : u64 = 0
-  pub let EXIT_OP_FAIL        : u64 = 1
-  pub let EXIT_USAGE          : u64 = 2
+  // -- Exit codes beyond Main's EXIT_OK / EXIT_OP_FAIL / EXIT_USAGE -----
   pub let EXIT_NOT_YET_IMPL   : u64 = 3
 
   // rm.ENH-004 (rm#21) SECURITY fix: EACCES-equivalent exit code. A
@@ -146,19 +143,14 @@ module Remove = structure {
   // trailing suffix at M2 names the M2 stub scope so a user reading
   // stdout under an M2 build sees where the real work is scheduled.
 
-  // "rm: " — printed when RmFlags::flag_v == 1, before any other
-  // prefix. Four bytes: 'r' 'm' ':' ' '.
-  pub let VERBOSE_PREFIX     : [u8; 4]   = "rm: "
-  pub let VERBOSE_PREFIX_LEN : u64       = 4
+  // Print::VERBOSE_PREFIX leads the line under -v, before any other prefix.
 
   // "would remove: " — printed when RmFlags::flag_dry_run == 1,
   // after any verbose prefix but before the target bytes. 14 bytes.
   pub let DRY_RUN_PREFIX     : [u8; 14]  = "would remove: "
   pub let DRY_RUN_PREFIX_LEN : u64       = 14
 
-  // "\n" — the trailing byte when flag_dry_run is set.
-  pub let NEWLINE            : [u8; 1]   = "\n"
-  pub let NEWLINE_LEN        : u64       = 1
+  // Print::NEWLINE ends the line when flag_dry_run is set.
 
   // M2-scope stub suffix. Emitted from rm_process_one when
   // flag_dry_run == 0 (the default) AND flag_v == 0. Names the M2
@@ -641,7 +633,7 @@ module Remove = structure {
         je rm_process_skip_verbose;
 
         lea rdi, [rip + VERBOSE_PREFIX];
-        mov rsi, 4;                            // VERBOSE_PREFIX_LEN
+        mov rsi, VERBOSE_PREFIX_LEN;
         call print_str;
 
       rm_process_skip_verbose:
@@ -672,7 +664,7 @@ module Remove = structure {
         // Dry-run: just a newline. NO M3 hook — dry-run is by design
         // non-emitting; the M3 record set describes real removals only.
         lea rdi, [rip + NEWLINE];
-        mov rsi, 1;                            // NEWLINE_LEN
+        mov rsi, NEWLINE_LEN;
         call print_str;
         jmp rm_process_done_ok;
 
@@ -692,7 +684,7 @@ module Remove = structure {
         je rm_process_m2_suffix_retention;
 
         lea rdi, [rip + NEWLINE];
-        mov rsi, 1;                            // NEWLINE_LEN
+        mov rsi, NEWLINE_LEN;
         call print_str;
 
       rm_process_m2_suffix_retention:

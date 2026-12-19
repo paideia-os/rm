@@ -58,11 +58,11 @@ module RmSecurityFailClosed = structure {
   pub let TARGET_LEN : u64      = 18
 
   // -- Fingerprint markers -----------------------------------------------
-  pub let OK_MSG     : [u8; 16] = "[rm.ENH-004 OK]\n"
-  pub let OK_MSG_LEN : u64      = 16
+  let OK_MSG     : [u8; 16] = "[rm.ENH-004 OK]\n"
+  let OK_MSG_LEN : u64      = 16
 
-  pub let FAIL_MSG     : [u8; 18] = "[rm.ENH-004 FAIL]\n"
-  pub let FAIL_MSG_LEN : u64      = 18
+  let FAIL_MSG     : [u8; 18] = "[rm.ENH-004 FAIL]\n"
+  let FAIL_MSG_LEN : u64      = 18
 
   // ============================================================================
   // rm_security_fail_closed_run() -> u64

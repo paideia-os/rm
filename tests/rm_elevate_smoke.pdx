@@ -102,11 +102,11 @@ module RmElevateSmoke = structure {
   pub let TARGET_C_LEN     : u64      = 15
 
   // -- Fingerprint markers -----------------------------------------------
-  pub let OK_MSG           : [u8; 24] = "[rm.ENH-010 SMOKE OK]\n\0\0"
-  pub let OK_MSG_LEN       : u64      = 22
+  let OK_MSG           : [u8; 24] = "[rm.ENH-010 SMOKE OK]\n\0\0"
+  let OK_MSG_LEN       : u64      = 22
 
-  pub let FAIL_MSG         : [u8; 26] = "[rm.ENH-010 SMOKE FAIL]\n\0\0"
-  pub let FAIL_MSG_LEN     : u64      = 24
+  let FAIL_MSG         : [u8; 26] = "[rm.ENH-010 SMOKE FAIL]\n\0\0"
+  let FAIL_MSG_LEN     : u64      = 24
 
   // ============================================================================
   // rm_elevate_smoke_run() -> u64

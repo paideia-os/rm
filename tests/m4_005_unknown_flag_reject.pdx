@@ -91,11 +91,11 @@ module M4UnknownFlagReject = structure {
   pub let NAME_RECURSVE  : [u8; 10] = "recursve\0"             // typo of recursive
 
   // -- Fingerprint lines emitted to stdout via Print::print_str --------
-  pub let OK_MSG     : [u8; 15] = "[rm.M4-005 OK]\n"
-  pub let OK_MSG_LEN : u64      = 15
+  let OK_MSG     : [u8; 15] = "[rm.M4-005 OK]\n"
+  let OK_MSG_LEN : u64      = 15
 
-  pub let FAIL_MSG     : [u8; 17] = "[rm.M4-005 FAIL]\n"
-  pub let FAIL_MSG_LEN : u64      = 17
+  let FAIL_MSG     : [u8; 17] = "[rm.M4-005 FAIL]\n"
+  let FAIL_MSG_LEN : u64      = 17
 
   // ============================================================================
   // run_m4_005() -> u64

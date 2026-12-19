@@ -84,13 +84,7 @@ module RmRCap = structure {
   pub let RMRCAP_ERR_ACQUIRE_FAIL : u64 = 1
   pub let RMRCAP_ERR_DERIVE_FAIL  : u64 = 2
 
-  // Mirrors of libpdx-elevate ElevateClientCap constants (duplicated
-  // here per this codebase's existing cross-module mirroring
-  // discipline -- see RmElevate::ELCC_KIND_ELEVATE_CHANNEL for the
-  // same pattern).
-  pub let ELCC_KIND_ELEVATE_CHANNEL : u64 = 0x191
-  pub let ELCC_RIGHTS_ALL           : u64 = 0x418
-  pub let ELCC_MAX_ROWS             : u64 = 16
+  // ELCC_KIND_ELEVATE_CHANNEL, ELCC_RIGHTS_ALL and ELCC_MAX_ROWS are libpdx-elevate's (ElevateClientCap).
 
   // Relative lifetime (ns) requested for the ROOT grant this wrapper
   // acquires. 5 seconds -- generous for a single rm -r invocation's
@@ -202,7 +196,7 @@ module RmRCap = structure {
         mov [r10 + 0], rax;                    // parent_ep_slot = 0
         mov [r10 + 8], rax;                    // request_id = 0
         mov [r10 + 16], rax;                   // requester_pid = 0
-        mov rax, 0x191;                        // ELCC_KIND_ELEVATE_CHANNEL
+        mov rax, ELCC_KIND_ELEVATE_CHANNEL;
         mov [r10 + 24], rax;                   // target_cap_kind
         xor rax, rax;
         mov [r10 + 32], rax;                   // target_cap_rights = 0
@@ -215,7 +209,7 @@ module RmRCap = structure {
         lea r9, [rip + _rmrcap_acquire_mint_ctx]; // mint_ctx_buf
         call elevate_client_acquire;
 
-        cmp rax, 16;                           // ELCC_MAX_ROWS
+        cmp rax, [rip + ELCC_MAX_ROWS];
         jae rmrcap_acquire_fail;
 
         mov r12, rax;                          // r12 = root_row_id
@@ -232,12 +226,12 @@ module RmRCap = structure {
         mov [r10 + 16], rax;                   // requester_pid = 0
 
         mov rdi, r12;                          // parent_row_id = root
-        mov rsi, 0x418;                        // child_caps = ELCC_RIGHTS_ALL
+        mov rsi, ELCC_RIGHTS_ALL;              // child_caps
         mov rdx, 5000000000;                   // child_dur_ns = RMRCAP_ROOT_DUR_NS
         lea rcx, [rip + _rmrcap_derive_mint_ctx]; // mint_ctx_ptr
         call elevate_client_cap_derive;
 
-        cmp rax, 16;
+        cmp rax, [rip + ELCC_MAX_ROWS];
         jae rmrcap_derive_fail;
 
         lea r11, [rip + rmrcap_derives_ok];

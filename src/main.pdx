@@ -163,7 +163,7 @@ module Main = structure {
         lea rdi, [rip + PARSE_FAIL_MSG];
         mov rsi, 38;                           // PARSE_FAIL_MSG_LEN
         call print_err;
-        mov rax, 2;                            // EXIT_USAGE
+        mov rax, EXIT_USAGE;
         jmp rm_main_epilogue;
 
       rm_main_parse_ok:
@@ -214,7 +214,7 @@ module Main = structure {
         mov rsi, 1;
         call print_err;
 
-        mov rax, 2;                            // EXIT_USAGE
+        mov rax, EXIT_USAGE;
         jmp rm_main_epilogue;
 
       rm_main_flags_ok:
@@ -234,7 +234,7 @@ module Main = structure {
         lea rdi, [rip + USAGE_MSG];
         mov rsi, 46;                           // USAGE_MSG_LEN
         call print_err;
-        mov rax, 2;                            // EXIT_USAGE
+        mov rax, EXIT_USAGE;
         jmp rm_main_epilogue;
 
       rm_main_have_target:

@@ -79,17 +79,17 @@ module M4TxnAbort = structure {
   // -- Target string used by the synthetic invocation ------------------
   // 12 bytes = "test_target\0". Length 11 (NUL excluded); the trailing
   // NUL lets rm_process_one's NUL-walk terminate cleanly.
-  pub let TEST_TARGET : [u8; 12] = "test_target\0"
+  let TEST_TARGET : [u8; 12] = "test_target\0"
 
   // -- Fingerprint lines emitted to stdout via Print::print_str --------
   //
   // Compact 15/17-byte lines so the smoke driver's substring match is
   // unambiguous. tests/expected-m4-fingerprints.txt lists the OK line.
-  pub let OK_MSG     : [u8; 15] = "[rm.M4-001 OK]\n"
-  pub let OK_MSG_LEN : u64      = 15
+  let OK_MSG     : [u8; 15] = "[rm.M4-001 OK]\n"
+  let OK_MSG_LEN : u64      = 15
 
-  pub let FAIL_MSG     : [u8; 17] = "[rm.M4-001 FAIL]\n"
-  pub let FAIL_MSG_LEN : u64      = 17
+  let FAIL_MSG     : [u8; 17] = "[rm.M4-001 FAIL]\n"
+  let FAIL_MSG_LEN : u64      = 17
 
   // ============================================================================
   // run_m4_001() -> u64

@@ -112,19 +112,11 @@ module Walk = structure {
   // real per-entry lines require live readdir which is substrate-
   // dependent.
 
-  // "rm: " — mirror of RmRemove::VERBOSE_PREFIX so this module needs
-  // no cross-module dep on RmRemove for the verbose emit. Same 4
-  // bytes: 'r' 'm' ':' ' '.
-  pub let VERBOSE_PREFIX     : [u8; 4]   = "rm: "
-  pub let VERBOSE_PREFIX_LEN : u64       = 4
+  // Print::VERBOSE_PREFIX and Print::NEWLINE are the shared line pieces.
 
   // "recursive walk of: " — the M2 walk-branch prefix. 19 bytes.
   pub let WALK_PREFIX        : [u8; 19]  = "recursive walk of: "
   pub let WALK_PREFIX_LEN    : u64       = 19
-
-  // "\n" — the trailing byte when flag_dry_run is set.
-  pub let NEWLINE            : [u8; 1]   = "\n"
-  pub let NEWLINE_LEN        : u64       = 1
 
   // M2-scope stub suffix for the walk branch. Names the specific
   // substrate gap (sys_pdxfs_txn_open + sys_pdxfs_readdir +
@@ -198,7 +190,7 @@ module Walk = structure {
         je walk_skip_verbose;
 
         lea rdi, [rip + VERBOSE_PREFIX];
-        mov rsi, 4;                            // VERBOSE_PREFIX_LEN
+        mov rsi, VERBOSE_PREFIX_LEN;
         call print_str;
 
       walk_skip_verbose:
@@ -221,7 +213,7 @@ module Walk = structure {
         // Dry-run: just a newline. NO M3 hook and NO real syscall --
         // dry-run is by design non-emitting/non-mutating.
         lea rdi, [rip + NEWLINE];
-        mov rsi, 1;                            // NEWLINE_LEN
+        mov rsi, NEWLINE_LEN;
         call print_str;
         jmp walk_done_ok;
 

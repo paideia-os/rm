@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 1.3.3 — 2026-12-19
+
+- Every rm constant has one definition (paideia-os #2783): `EXIT_*` in Main, `VERBOSE_PREFIX`/`NEWLINE` in Print, `ELCC_*`/`ELVC_OK` only in libpdx-elevate, loaded by name; the M4 scenarios' messages are module-private. The image still lacks libpdx-elevate's kernel-side symbols and libpdx-semantic-pipe.
+
 ## 1.3.2 — 2026-12-19
 
 - `Pdxfs::pdxfs_txn_open_root(mode)` opens a txn from the root volume's KIND_VOLUME cap (`PDXFS_TXN_ROOT_VOLUME_SLOT`), the parent sysno 70 takes; caps.decl declares `KIND_VOLUME (write, <root>)` in place of `KIND_PDXFS_VOL` (paideia-os #2778).

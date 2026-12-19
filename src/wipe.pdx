@@ -93,10 +93,7 @@ module Wipe = structure {
 
   // -- .rodata output pieces --------------------------------------------
   //
-  // Mirror of RmRemove::VERBOSE_PREFIX so this module needs no cross-
-  // module dep on RmRemove for the verbose emit. 4 bytes: 'r' 'm' ':' ' '.
-  pub let VERBOSE_PREFIX     : [u8; 4]  = "rm: "
-  pub let VERBOSE_PREFIX_LEN : u64      = 4
+  // Print::VERBOSE_PREFIX leads the line under -v.
 
   // "shred: " — 7 bytes.
   pub let WIPE_PREFIX        : [u8; 7]  = "shred: "
@@ -158,7 +155,7 @@ module Wipe = structure {
         je wipe_skip_verbose;
 
         lea rdi, [rip + VERBOSE_PREFIX];
-        mov rsi, 4;                            // VERBOSE_PREFIX_LEN
+        mov rsi, VERBOSE_PREFIX_LEN;
         call print_str;
 
       wipe_skip_verbose:

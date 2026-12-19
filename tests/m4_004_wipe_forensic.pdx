@@ -78,14 +78,14 @@
 module M4WipeForensic = structure {
 
   // -- Target string used by the synthetic invocation ------------------
-  pub let TEST_TARGET : [u8; 12] = "test_target\0"
+  let TEST_TARGET : [u8; 12] = "test_target\0"
 
   // -- Fingerprint lines emitted to stdout via Print::print_str --------
-  pub let OK_MSG     : [u8; 15] = "[rm.M4-004 OK]\n"
-  pub let OK_MSG_LEN : u64      = 15
+  let OK_MSG     : [u8; 15] = "[rm.M4-004 OK]\n"
+  let OK_MSG_LEN : u64      = 15
 
-  pub let FAIL_MSG     : [u8; 17] = "[rm.M4-004 FAIL]\n"
-  pub let FAIL_MSG_LEN : u64      = 17
+  let FAIL_MSG     : [u8; 17] = "[rm.M4-004 FAIL]\n"
+  let FAIL_MSG_LEN : u64      = 17
 
   // ============================================================================
   // run_m4_004() -> u64
