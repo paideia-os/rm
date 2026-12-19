@@ -32,14 +32,10 @@
 # (paideia-os design/kernel/pdxfs-syscalls.md §4); nothing is seeded for it.
 # KIND_PDXFS_TXN is not declared: the kernel hands rm the txn caps it opens.
 #
-# The elevate channel (KIND_ELEVATE_CHANNEL = 0x191, R48.M7 at
-# paideia-os src/kernel/core/ipc/elevate_channel.pdx) is still NOT
-# declared here at v1.2.0. Elevate is a per-operation request lodged
-# when the resolved target is under /system/ (rm v1.2.0 #19: gate now
-# runs on the sys_getcwd-resolved absolute path, not raw argv); the
-# RmElevate::elevate_check_and_request call opens the channel per-op
-# via libpdx-elevate, which does not require an ambient cap in rm's
-# declared set. Ambient elevate authority would violate D4.
+# KIND_ELEVATE_CHANNEL is not declared: elevation is a per-target request
+# to svc.elevate-broker when the resolved target is under /system/, sent on
+# the two KIND_IPC_ENDPOINT caps the image seeds in _init_caps (2.0.0,
+# src/elevate.pdx). Ambient elevate authority would violate D4.
 #
 # Path-resolution posture (v1.2.0 #19)
 # ------------------------------------
@@ -57,7 +53,8 @@
 # -------------------------------
 #
 # The KIND_IPC_ENDPOINT row covers the M3-002 audit-broker send via
-# libpdx-audit. RemoveRecord@0.1 goes to syscall 115, which takes no
+# libpdx-audit and the elevate broker's send and reply caps.
+# RemoveRecord@0.2 goes to syscall 115, which takes no
 # cap (1.3.4). v1.2.0 (#22) additionally fires both hooks from
 # RmWalk::walk_recursive for the -r top-level target.
 
@@ -69,7 +66,7 @@ requires:
   - KIND_IPC_ENDPOINT
 
 # Declared output schemas -- the records rm sends to the semantic
-# ring. RemoveRecord@0.1 fires from rm_process_one's default
+# ring. RemoveRecord@0.2 fires from rm_process_one's default
 # branch AND (v1.2.0 #22) from walk_recursive's -r top-level target.
 declares_output_schemas:
-  - RemoveRecord@0.1
+  - RemoveRecord@0.2

@@ -39,16 +39,8 @@
 // for the audit-log invariant even though the trash entry does not
 // exist; the M3 -> substrate transition ties the two together.
 //
-// paideia-as compliance (v0.36+ encoder discipline)
-// -------------------------------------------------
-//   - Module Pdxfs (PascalCase basename matches src/pdxfs.pdx).
-//   - Leaf trampolines: no callee-save touched, no push/pop parity,
-//     no cross-module calls; pdxfs_txn_open_root is the one caller.
-//   - sysreg effect for the SYSCALL clobber (rcx, r11 per the amd64
-//     fast-syscall convention).
-//   - Every immediate <= 0x7FFFFFFF (max seen: 81).
-//   - No byte loads, no cmp instructions in either trampoline.
-//   - No branch labels -> no reserved-label prefix required.
+// Both trampolines ask Elevate::elevate_require_held first: an unlink or rmdir is the privileged
+// step, so no call site can remove a /system/ target without its grant still live.
 
 module Pdxfs = structure {
 
@@ -62,51 +54,54 @@ module Pdxfs = structure {
   pub let SYSCALL_UNLINK : u64 = 81
   pub let SYSCALL_RMDIR  : u64 = 80
 
-  // ============================================================================
-  // pdxfs_unlink(path_va, path_len) -> u64
-  //
-  // Signature: pdxfs_unlink : (u64, u64) -> u64 !{mem, sysreg} @{}
-  // RDI (input):  path_va  -- VA of the path bytes (NUL-terminated;
-  //                          sys_unlink_body walks up to path_len
-  //                          bytes for the walker cap)
-  // RSI (input):  path_len -- byte length hint; capped at 255 kernel-side
-  // RAX (output): 0 on success, -EFAULT/-EINVAL/-ENOENT/-EISDIR/-EIO
-  //               as negative-errno u64 on failure.
-  //
-  // Register plan (leaf; syscall is the only nested op):
-  //   rax = syscall id / return
-  //   rcx, r11 = SYSCALL-clobbered per amd64 fast-syscall convention
-  //   rdi, rsi = caller args, pass through to SYSCALL unchanged
-  // ============================================================================
+  // pdxfs_unlink(path_va, path_len) -> 0, a negative errno, or the ELVU_ERR_* of a refused grant.
   pub let pdxfs_unlink : (u64, u64) -> u64 !{mem, sysreg} @{} =
     fn (path_va: u64) (path_len: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "rm v1.2.0 pdxfs_unlink (Closes paideia-os/rm#32). Trampoline for paideia-os sysno 81 (sys_unlink) landed by R56.M3-005 (#1794). SysV arg1=rdi(path_va) + arg2=rsi(path_len) map straight onto the SYSCALL arg registers (arity 2, no r10 shuffle needed). Return value verbatim from the syscall: 0 on success, or negative-errno u64 (-EFAULT=-14 walker refused, -EINVAL=-22 empty/root, -ENOENT=-2 no such file, -EISDIR=-21 target is a directory -- caller should call pdxfs_rmdir, -EIO=-5 backend failure). Leaf; sysreg effect for the SYSCALL clobber (rcx, r11). No push/pop parity to preserve (leaf with only a SYSCALL op). Encoder discipline (feedback_pdx_encoder_pitfalls): no test rN,rN, no and rN,imm64 on r8-r15, no 2-op imul, no wide cmp imm (81 fits imm8). No branch labels -> no reserved-label prefix required.",
+      justification: "sys_unlink after the target's grant check; a refusal skips the syscall. rbx/r12 carry the arguments across the check.",
       block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        mov r12, rsi;
+        call elevate_require_held;
+        cmp rax, 0;
+        jne pdxfs_ul_out;
+        mov rdi, rbx;
+        mov rsi, r12;
         mov rax, 81;                       // SYSCALL_UNLINK
         syscall;
+      pdxfs_ul_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
         ret
       }
     }
 
-  // ============================================================================
-  // pdxfs_rmdir(path_va, path_len) -> u64
-  //
-  // Signature: pdxfs_rmdir : (u64, u64) -> u64 !{mem, sysreg} @{}
-  // RDI (input):  path_va  -- VA of the path bytes
-  // RSI (input):  path_len -- byte length hint
-  // RAX (output): 0 on success, -EFAULT/-ENOENT/-EIO as negative-errno u64.
-  //
-  // Register plan identical to pdxfs_unlink; the syscall id is the
-  // only difference.
-  // ============================================================================
+  // pdxfs_rmdir(path_va, path_len) -> 0, a negative errno, or the ELVU_ERR_* of a refused grant.
   pub let pdxfs_rmdir : (u64, u64) -> u64 !{mem, sysreg} @{} =
     fn (path_va: u64) (path_len: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "rm v1.2.0 pdxfs_rmdir (Closes paideia-os/rm#32). Trampoline for paideia-os sysno 80 (sys_rmdir) landed by R56.M3-004 (#1793). SysV arg1=rdi(path_va) + arg2=rsi(path_len) map straight onto the SYSCALL arg registers. Return: 0 on success, negative-errno u64 on failure (-EFAULT=-14 walker refused, -ENOENT=-2 no such directory, -EIO=-5 backend failure or directory not empty). Leaf; sysreg for the SYSCALL clobber. Encoder discipline as pdxfs_unlink (80 fits imm8).",
+      justification: "sys_rmdir after the target's grant check, as pdxfs_unlink.",
       block: {
+        push rbx;
+        push r12;
+        sub rsp, 8;
+        mov rbx, rdi;
+        mov r12, rsi;
+        call elevate_require_held;
+        cmp rax, 0;
+        jne pdxfs_rd_out;
+        mov rdi, rbx;
+        mov rsi, r12;
         mov rax, 80;                       // SYSCALL_RMDIR
         syscall;
+      pdxfs_rd_out:
+        add rsp, 8;
+        pop r12;
+        pop rbx;
         ret
       }
     }

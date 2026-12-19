@@ -1,4 +1,4 @@
-# manifest.pdxsig — rm 1.0.0
+# manifest.pdxsig — rm 2.0.0
 #
 # Dual-signed manifest per design/tooling/plan.md §D4 + §6.2 (identical
 # policy to D1.a for firmware blobs). ML-DSA-65 signatures over the

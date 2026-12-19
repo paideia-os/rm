@@ -122,9 +122,9 @@ module Main = structure {
   // See the "paideia-as compliance" comment above for the rsp %16
   // arithmetic that justifies the sub rsp,8 pad.
   // ============================================================================
-  pub let rm_main : (u64, u64) -> u64 !{mem, sysreg} @{} =
+  pub let rm_main : (u64, u64) -> u64 !{mem, sysreg} @{cap, sched} =
     fn (argc: u64) (argv: u64) -> unsafe {
-      effects: {mem, sysreg}, capabilities: {},
+      effects: {mem, sysreg}, capabilities: {cap, sched},
       justification: "Resets, opens the audit envelope, parses argv, rejects unknown flags and a missing operand, removes each target, then closes the envelope with the exit code. remove_reset runs before audit_pre so it cannot clobber audit_id_slot; r12 carries the exit code across audit_post.",
       block: {
         // Prologue: preserve argc/argv, align stack.

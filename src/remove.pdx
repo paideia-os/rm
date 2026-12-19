@@ -247,14 +247,12 @@ module Remove = structure {
         lea r11, [rip + rm_real_unlink_ok];         mov [r11], rax;
         lea r11, [rip + rm_real_unlink_err];        mov [r11], rax;
 
-        // Delegate to module resets (M3-001..004 + v1.2.0 resolve +
-        // rm.LE-002/#30 rm_r_cap).
+        // Delegate to module resets (M3-001..004 + v1.2.0 resolve).
         call schema_reset;
         call audit_reset;
         call undo_reset;
         call elevate_reset;
         call resolve_reset;
-        call rm_r_cap_reset;
 
         add rsp, 8;
         ret;
@@ -380,10 +378,10 @@ module Remove = structure {
   //   sub rsp, 8  → rsp%16: 8 → 0   ← every nested call site aligned
   // Matched epilogue reverses.
   // ============================================================================
-  pub let rm_remove_body : (u64) -> u64 !{mem, sysreg} @{} =
+  pub let rm_remove_body : (u64) -> u64 !{mem, sysreg} @{cap, sched} =
     fn (target_ptr: u64) -> unsafe {
-      effects: {mem, sysreg}, capabilities: {},
-      justification: "rm v1.2.0 rm_remove_body (extends ENH-001/#18 with #19 resolve-then-gate). Iterates ParsedArgs::pos_ptrs[0..pos_count]. For every positional: (1) RmResolve::resolve_target absolutises the argv-ptr via sys_getcwd + join (returns 0 on empty/getcwd-fail/join-overflow); (2) RmElevate::elevate_check_and_request runs the /system/ prefix scan on the RESOLVED path (closes #19 -- gate no longer sees raw argv bytes); (3) dispatch on flag_r to walk_recursive or rm_process_one, passing the resolved pointer as target_ptr. Resolve fail (rax==0) is treated as a blocked target (bumps rm_blocked_by_elevate; skips dispatch). Elevate refusal (rax!=0) skips dispatch and bumps the counter matching the flag_r arm (walk_blocked_by_elevate for flag_r==1, rm_blocked_by_elevate otherwise). 3-push prologue (r12=i, r13=pos_count, r14=resolved_ptr) leaves rsp%16 == 0 at every nested call site (resolve_target, elevate_check_and_request, walk_recursive, rm_process_one -- entry %16==8, 3 pushes -> 0). All five SysV callee-save regs preserved across each call by the SysV contract. r14 holds the resolved pointer across the elevate call so dispatch does not need a second read from rm_resolved_ptr .bss. All immediates in cmp are 0 or the pos_count bound (32). Every .bss read via lea r11, [rip + sym]. Return: pop r14/r13/r12, xor rax,rax, ret -- exit code always EXIT_OK at v1.2.0 (per-target pdxfs_unlink failures are counted in rm_process_one's own tail; the process exit stays EXIT_OK to preserve the v1.0/v1.1 shape until the R42 substrate lands full trash-move error propagation).",
+      effects: {mem, sysreg}, capabilities: {cap, sched},
+      justification: "Each positional is resolved, then gated on its resolved path, then dispatched, then its grant is given up whatever happened. EACCES when a target was refused before dispatch or its grant refused an unlink. r12 = index, r13 = count, r14 = resolved path.",
       block: {
         // Prologue: preserve iteration state + resolved pointer; align for nested calls.
         push r12;                              // rsp%16: 8 -> 0
@@ -422,14 +420,9 @@ module Remove = structure {
         cmp rax, 0;
         je rm_remove_call_process_one;
 
-        // Recursive branch: rm.LE-002 (rm#30) routes through RmRCap::
-        // rm_r_cap_wrap(resolved), which derives a per-directory
-        // sub-cap (ElevateClient::elevate_client_cap_derive) around
-        // the RmWalk::walk_recursive call and tears the whole derived
-        // sub-tree down (elevate_client_cap_revoke_cascade) once the
-        // walk returns -- see src/rm_r_cap.pdx.
+        // Recursive branch: the walk's unlink/rmdir re-check the grant (RmPdxfs).
         mov rdi, r14;
-        call rm_r_cap_wrap;
+        call walk_recursive;
         jmp rm_remove_loop_advance;
 
       rm_remove_call_process_one:
@@ -480,6 +473,7 @@ module Remove = structure {
         call print_err;
 
       rm_remove_loop_advance:
+        call elevate_drop;
         add r12, 1;
         jmp rm_remove_loop_head;
 
@@ -494,6 +488,8 @@ module Remove = structure {
         mov rax, [r11];
         lea r11, [rip + walk_blocked_by_elevate];
         mov r10, [r11];
+        add rax, r10;
+        mov r10, [rip + elevate_err_count];     // also a grant refused at an unlink
         add rax, r10;
         cmp rax, 0;
         jne rm_remove_loop_blocked;

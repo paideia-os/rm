@@ -2,9 +2,7 @@
 
 **Wave:** R50 (Wave 2)
 **Current milestone:** M5 (signed 1.0.0 release) — complete
-**Version:** 1.0.1 (patch release for enhancement-v1.x issue #25 /
-              ENH-007; author-signed; awaits paideia_root_pk re-sign
-              once T-INFRA-001/002 stand up the signing bot host)
+**Version:** 2.0.0 (see the 2.0.0 line at the end of the enhancement section)
 
 See `design/tooling/r49-r50-plan.md` §5.8 in paideia-os for the full
 breakdown.
@@ -253,6 +251,7 @@ Findings from `design/enhancement-plan.md`; issues #18-#27 (milestone
 - 1.3.2 (paideia-os #2778): `Pdxfs::pdxfs_txn_open_root` opens from the root volume's cap; no rm path opens a txn yet. L1: `tests/test_txn_root.pdx`.
 - 1.3.3 (paideia-os #2783): no duplicate symbols; the link still misses libpdx-elevate's kernel-side symbols and libpdx-semantic-pipe.
 - 1.3.4 (paideia-os #2786): `RemoveRecord@0.1` goes through syscall 115; rm's own objects leave no symbol undefined. L1: `tests/test_record_emit.pdx`.
+- 2.0.0 (paideia-os #2797, #2783, #2792): elevation through libpdx-elevate's ring-3 client, the whole image links clean, `RemoveRecord@0.2` carries a path hash. L1: `tests/test_elevate_gate.pdx`.
 
 ## Upstream substrate (paideia-os, at HEAD 2026-08-21)
 

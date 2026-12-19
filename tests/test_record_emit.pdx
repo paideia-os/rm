@@ -1,5 +1,6 @@
-// record_emit reaches row 115 under RemoveRecord@0.1's tag with a 40-byte frame holding the five
-// lanes in wire order, returns the syscall's answer, and moves the counter that answer selects.
+// record_emit reaches row 115 under RemoveRecord@0.2's tag with a 48-byte frame holding the six
+// lanes in wire order (the path as its BLAKE3 prefix, never its address), returns the syscall's
+// answer, and moves the counter that answer selects.
 // host-test: wrap semantic_send
 
 module TestRecordEmit = structure {
@@ -8,7 +9,8 @@ module TestRecordEmit = structure {
 
   pub let mut _tre_schema : u64      = uninit @align(8)
   pub let mut _tre_len    : u64      = uninit @align(8)
-  pub let mut _tre_frame  : [u64; 5] = uninit @align(8)   // the bytes the kernel would copy
+  pub let mut _tre_frame  : [u64; 6] = uninit @align(8)   // the bytes the kernel would copy
+  pub let mut _tre_hash   : [u8; 32] = uninit @align(8)   // BLAKE3 of TRE_PATH, the expected lanes 0-1
   pub let mut _tre_answer : u64      = uninit @align(8)   // what the stand-in syscall returns
 
   pub let __wrap_semantic_send : (u64, u64, u64) -> u64 !{mem} @{} =
@@ -24,6 +26,7 @@ module TestRecordEmit = structure {
         mov rax, [rsi + 16];  mov [r11 + 16], rax;
         mov rax, [rsi + 24];  mov [r11 + 24], rax;
         mov rax, [rsi + 32];  mov [r11 + 32], rax;
+        mov rax, [rsi + 40];  mov [r11 + 40], rax;
         mov rax, [rip + _tre_answer];
         ret
       }
@@ -34,7 +37,7 @@ module TestRecordEmit = structure {
   pub let tre_run : (u64) -> u64 !{mem} @{} =
     fn (answer: u64) -> unsafe {
       effects: {mem}, capabilities: {},
-      justification: "rbx=answer, r12=&TRE_PATH; distinct lane values catch a swapped or dropped lane.",
+      justification: "rbx=answer, r12=&TRE_PATH; distinct lane values catch a swapped or dropped lane, and the expected hash comes from the same BLAKE3 the image links.",
       block: {
         push rbx;
         push r12;
@@ -46,8 +49,12 @@ module TestRecordEmit = structure {
         mov [rip + _tre_len], rax;
         lea r11, [rip + _tre_frame];
         mov rax, 0x7777;
-        mov [r11 + 16], rax;             // size must come back as 0
+        mov [r11 + 24], rax;             // size must come back as 0
         call schema_reset;
+        lea rdi, [rip + TRE_PATH];
+        mov rsi, 8;
+        lea rdx, [rip + _tre_hash];
+        call paideia_crypto_blake3_hash;
 
         lea r12, [rip + TRE_PATH];
         mov rdi, r12;
@@ -58,7 +65,7 @@ module TestRecordEmit = structure {
         cmp rax, rbx;
         jne tre_run_bad;
 
-        // The tag spells SCHEMA_LABEL's first seven bytes, most significant first, over version byte 1.
+        // The tag spells SCHEMA_LABEL's first seven bytes, most significant first, over version byte 2.
         lea rsi, [rip + SCHEMA_LABEL];
         lea rdi, [rip + _tre_schema];
         xor ecx, ecx;
@@ -76,26 +83,32 @@ module TestRecordEmit = structure {
         jne tre_run_tag_next;
         xor eax, eax;
         mov_b rax, [rdi + 0];
-        cmp rax, 1;
+        cmp rax, 2;
         jne tre_run_bad;
         mov rax, [rip + _tre_len];
-        cmp rax, 40;                     // the five lanes checked below
+        cmp rax, 48;                     // the six lanes checked below
         jne tre_run_bad;
 
         lea r11, [rip + _tre_frame];
+        lea r10, [rip + _tre_hash];
         mov rax, [r11 + 0];
-        cmp rax, r12;
+        mov rcx, [r10 + 0];
+        cmp rax, rcx;
         jne tre_run_bad;
         mov rax, [r11 + 8];
-        cmp rax, 8;
+        mov rcx, [r10 + 8];
+        cmp rax, rcx;
         jne tre_run_bad;
         mov rax, [r11 + 16];
-        cmp rax, 0;
+        cmp rax, 8;
         jne tre_run_bad;
         mov rax, [r11 + 24];
-        cmp rax, 1;
+        cmp rax, 0;
         jne tre_run_bad;
         mov rax, [r11 + 32];
+        cmp rax, 1;
+        jne tre_run_bad;
+        mov rax, [r11 + 40];
         cmp rax, 0x5A5A;
         jne tre_run_bad;
 

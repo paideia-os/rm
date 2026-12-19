@@ -5,6 +5,12 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.0.0 — 2026-12-19
+
+- Elevation goes through libpdx-elevate 3.1's ring-3 client (paideia-os #2797): a `/system/` target asks the broker for `ELVU_KIND_PDXFS_ADMIN` on the caps seeded in `_init_caps` (slots 10/11, reply endpoint 32); `pdxfs_unlink`/`pdxfs_rmdir` re-check the grant, `rm_remove_body` releases it after each target, and a lapsed grant exits 13. `RmRCap` and its derive/cascade wrap are gone. L1: `tests/test_elevate_gate.pdx`.
+- The whole image links with no undefined and no duplicate symbol (paideia-os #2783).
+- `RemoveRecord@0.2` (paideia-os #2792): 48 bytes; the path travels as its BLAKE3 prefix (`target_hash_lo/_hi`), not a pointer into rm's memory.
+
 ## 1.3.4 — 2026-12-19
 
 - `RemoveRecord@0.1` goes to the kernel's semantic ring through syscall 115 (`Pipe::semantic_send`), as cp and mv send theirs; the libpdx-semantic-pipe dependency and the fd 1 bind are gone (paideia-os #2786). L1: `tests/test_record_emit.pdx`.

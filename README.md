@@ -20,25 +20,18 @@ removal is *journaled before it is destructive*: each target is moved into
 the per-user trash subtree inside a single PdxFS v1 transaction, tagged with
 a 24-hour retention deadline, and described by a 6-lane undo record, so
 `undo` can put it back for as long as the deadline holds. Every target also
-produces a `RemoveRecord@0.1` on the kernel's semantic ring and an entry in the
+produces a `RemoveRecord@0.2` on the kernel's semantic ring and an entry in the
 destructive-op audit envelope opened by `libpdx-audit` before any user-visible
 output. `--wipe` is the one path that deliberately forgoes all of that.
 
-**Elevation.** Before any observable action on a target,
-`RmElevate::elevate_check_and_request` (`src/elevate.pdx:178`) compares the
-first eight bytes of the target path against the literal `"/system/"`
-(`SYSTEM_PREFIX`, `src/elevate.pdx:74`). The match is an exact 8-byte prefix
-compare, and the trailing `/` is significant: `/system/audit/x` triggers,
-`/systemic-notes` does not, and a target shorter than eight bytes never
-matches. On a match rm calls
-`ElevateClient::elevate_client_request(caps=0, dur=0, req_buf, reply_buf)`.
-`ELVC_OK` (0) and `ELVC_STUB` (`0xFFFFEA00`) mean proceed; **any other return
-code blocks the removal outright** — no confirmation hop, no print, no
-retention, no undo record, no schema emit, no audit record. The refusal is
-visible in the `rm_blocked_by_elevate` counter (`src/remove.pdx:99`). Note
-that `/bin`, `/etc`, and every other path outside `/system/` take no elevate
-hop at this release, and the "cross-subtree" half of the elevate contract is
-not implemented — only the `/system/` prefix detector is in-tree.
+**Elevation.** Before any observable action on a target, `Elevate::elevate_check_and_request`
+(`src/elevate.pdx`) compares the resolved path's first eight bytes with `SYSTEM_PREFIX`; the trailing
+`/` is the boundary, so `/systemic-notes` does not match. A match asks svc.elevate-broker for
+`ELVU_KIND_PDXFS_ADMIN` through libpdx-elevate's ring-3 `elevate_user_request`, on the send and receive
+caps the image seeds in `_init_caps`. Anything but a grant blocks the target outright and counts in
+`rm_blocked_by_elevate` (`walk_blocked_by_elevate` under `-r`). Every `pdxfs_unlink` / `pdxfs_rmdir`
+re-checks the grant with `elevate_user_require`, and `rm_remove_body` releases it when the target is
+done. A refused request or a lapsed grant makes rm exit `EXIT_EACCES` (13).
 
 **Where the substrate stops.** rm 1.0.0 is a complete, signed, audited
 front-end sitting on a filesystem that cannot yet mutate. The PdxFS v1
@@ -96,14 +89,15 @@ rm has no `exit_map.pdx`; the codes below are the constants declared in
 
 | Code | Name | Emitted when |
 |------|------|--------------|
-| 0 | `EXIT_OK` | Every target processed. Also returned when an elevate refusal blocked a removal — the exit-1 gate lands with the smoke harness that guarantees a live broker. |
+| 0 | `EXIT_OK` | Every target processed. |
 | 1 | `EXIT_OP_FAIL` | At least one target failed against the substrate. Declared; not reachable until the mutating PdxFS ops land. |
 | 2 | `EXIT_USAGE` | `libpdx-argv` reported a parse error (including clustered shorts), or zero positionals were supplied. Prints `rm: argv parse error (run 'rm --help')` or `usage: rm [-r\|-f\|-v\|--wipe\|--dry-run] <path>` on stderr. |
 | 3 | `EXIT_NOT_YET_IMPL` | Declared in `src/remove.pdx:67`; reserved by `doc/rm.pdxdoc` for system error (I/O, kernel refused, TXN aborted). Not currently emitted. |
 | 4 | — | Reserved by `doc/rm.pdxdoc` for capability denied (target-parent write cap missing). Not emitted by rm at run time. |
 | 5 | — | Reserved by `doc/rm.pdxdoc` for signature verification failure — raised by `pkg` during install, never by rm. |
+| 13 | `EXIT_EACCES` | A target was refused before dispatch (resolve failure, refused elevate request) or its grant refused an unlink. |
 
-Only 0 and 2 are reachable in the 1.0.0 binary.
+Only 0, 2 and 13 are reachable.
 
 ## Capabilities
 
@@ -117,7 +111,7 @@ requires:
   - KIND_IPC_ENDPOINT
 
 declares_output_schemas:
-  - RemoveRecord@0.1
+  - RemoveRecord@0.2
 ```
 
 The loader narrows the ambient `KIND_PDXFS_FILE` cap to the *parent directory of
@@ -129,12 +123,12 @@ the rule that destructive ops require per-op consent.
 Effect-and-capability tails on the public entry points, verbatim from source:
 
 ```
-rm_main                    : (u64, u64) -> u64      !{mem, sysreg} @{}
-rm_remove_body             : (u64) -> u64           !{mem, sysreg} @{}
+rm_main                    : (u64, u64) -> u64      !{mem, sysreg} @{cap, sched}
+rm_remove_body             : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 rm_process_one             : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 remove_reset               : () -> ()               !{mem, sysreg} @{cap, sched}
 walk_recursive             : (u64) -> u64           !{mem, sysreg} @{}
-elevate_check_and_request  : (u64) -> u64           !{mem} @{}
+elevate_check_and_request  : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 audit_pre                  : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 audit_record_target        : (u64) -> u64           !{mem, sysreg} @{cap, sched}
 audit_post                 : (u64) -> u64           !{mem, sysreg} @{cap, sched}
@@ -184,20 +178,14 @@ $ rm -r -v stale/
 rm: recursive walk of: stale/: (M2 stub -- real walk lands with PdxFS mutating ops)
 ```
 
-A target under `/system/` requests elevation. rm lodges a per-operation
-elevate request and, if the broker refuses, skips the removal entirely and
-bumps `rm_blocked_by_elevate` (or `walk_blocked_by_elevate` under `-r`,
-since issue #18 the gate runs once in `rm_remove_body` before dispatch and
-covers both branches) — nothing is printed, nothing is audited, nothing is
-journaled, and the exit code stays 0 at this release:
+A target under `/system/` requests elevation; a refusal skips the removal entirely (nothing printed,
+audited or journaled) and rm exits 13:
 
 ```
 $ rm -v /system/audit/user-events/2026-08.log
-# elevate hop requested (8-byte "/system/" prefix matched).
-# broker approves (ELVC_OK) or is stubbed (ELVC_STUB) -> removal proceeds,
-#   elevate_ok_count += 1
-# broker returns anything else                        -> removal skipped in full,
-#   elevate_err_count += 1, rm_blocked_by_elevate += 1, exit 0
+# "/system/" matched: elevate_user_request(ELVU_KIND_PDXFS_ADMIN, ...).
+# ELVU_OK   -> removal proceeds; each unlink re-checks the grant; released after the target.
+# otherwise -> removal skipped, rm_blocked_by_elevate += 1, exit 13.
 
 $ rm -v /var/log/old.log        # no "/system/" prefix: no elevate hop at all
 ```
@@ -214,7 +202,7 @@ code preserved across the call.
 | Call | Arguments | Notes |
 |------|-----------|-------|
 | `audit_begin` | `op_name = "rm"` (`OP_NAME`), `op_args_ptr = 0` | Returned `audit_id` is stashed in `audit_id_slot`; a zero return means broker unreachable. |
-| `audit_record_output` | `audit_id : u64`, `output_schema = &"RemoveRecord@0.1"` (`SCHEMA_LABEL`), `output_hash : u64` | One call per successfully processed target. `output_hash` currently carries `target_ptr` verbatim; the substrate transition swaps in a BLAKE3-truncated hash of the path bytes with no signature change. |
+| `audit_record_output` | `audit_id : u64`, `output_schema = &"RemoveRecord@0.2"` (`SCHEMA_LABEL`), `output_hash : u64` | One call per successfully processed target. `output_hash` currently carries `target_ptr` verbatim; the substrate transition swaps in a BLAKE3-truncated hash of the path bytes with no signature change. |
 | `audit_commit` | `audit_id : u64`, `exit_code : u64` | Clears `audit_id_slot`. |
 
 Observability slots: `audit_id_slot`, `audit_begin_ok`, `audit_begin_err`,
@@ -222,20 +210,20 @@ Observability slots: `audit_id_slot`, `audit_begin_ok`, `audit_begin_err`,
 Audit failure is observability-only at 1.0.0 — rm does not yet gate its output
 on a proven audit trail, because no audit broker is running at paideia-os HEAD.
 
-**`RemoveRecord@0.1`** — `src/schema.pdx`, emitted per target by `record_emit`
+**`RemoveRecord@0.2`** — `src/schema.pdx`, emitted per target by `record_emit`
 through syscall 115 (`Pipe::semantic_send`) under the tag `REMOVE_RECORD_SCHEMA`.
-Five 8-byte lanes, 40 bytes (`RECORD_BYTES`):
+Six 8-byte lanes, `RECORD_BYTES`:
 
 | Offset | Field | Type | Notes |
 |--------|-------|------|-------|
-| `[0..8]` | `target_ptr` | `u64` (VA) | Interior pointer into the emitting process's argv; consumers treat it as a snapshot. |
-| `[8..16]` | `target_len` | `u64` | Path byte length, NUL excluded. |
-| `[16..24]` | `size` | `u64` | File byte-size at removal. Always 0 until a stat-of-inode syscall exists. |
-| `[24..32]` | `was_dir` | `u64` | 0 = regular file, 1 = directory. Always 0 at this release. |
-| `[32..40]` | `trash_handle` | `u64` | Opaque handle into the trash-subtree entry. Always 0 until the trash substrate lands. |
+| `[0..8]` | `target_hash_lo` | `u64` | BLAKE3 of the resolved path, bytes 0..8. The ring is shared, so no lane is an address. |
+| `[8..16]` | `target_hash_hi` | `u64` | BLAKE3 bytes 8..16. |
+| `[16..24]` | `target_len` | `u64` | Path byte length, NUL excluded. |
+| `[24..32]` | `size` | `u64` | File byte-size at removal. Always 0 until a stat-of-inode syscall exists. |
+| `[32..40]` | `was_dir` | `u64` | 0 = regular file, 1 = directory (`-r`). |
+| `[40..48]` | `trash_handle` | `u64` | Opaque handle into the trash-subtree entry. Always 0 until the trash substrate lands. |
 
-The wire format is frozen at v0.1 so consumers can build against it now. There
-is no `was_wiped` lane in the record itself — the shred signal lives in the
+There is no `was_wiped` lane in the record itself — the shred signal lives in the
 `RmWipe::was_wiped_flag` slot and in the absence of an undo record.
 
 **PdxFS v1 undo record** — `src/undo.pdx`, composed by `undo_write` into the

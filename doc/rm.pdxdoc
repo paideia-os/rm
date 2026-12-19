@@ -1,5 +1,5 @@
 @name         rm
-@version      1.0.0
+@version      2.0.0
 @category     coreutil
 @wave         R50
 @repo         github.com/paideia-os/rm
@@ -81,8 +81,12 @@
   * Targets under `/system/` (or crossing the invoker's subtree)
     take a libpdx-elevate round-trip before proceeding. A refused
     elevate skips the removal — no confirm hop, no print, no
-    retention or undo emit; the operator sees the refusal via the
-    rm_blocked_by_elevate counter surface.
+    retention or undo emit — and rm exits 13. Each unlink re-checks
+    the grant, which is released once the target is done.
+
+  * Each removal sends a RemoveRecord@0.2 to the kernel's semantic
+    ring. The ring is shared by every process, so the record names
+    the target by a BLAKE3 hash of its path, never by an address.
 
 @exit-codes
   0  Success (every target processed).
@@ -98,6 +102,8 @@
      starts, so rm's own body never observes or returns this code.
   5  Signature verification failure (raised by pkg during install,
      never by rm at run-time).
+  13 EXIT_EACCES — a /system/ target's elevate request was refused,
+     or its grant lapsed before an unlink.
 
 @see
   undo(1)   — reverse the last N rm invocations within the window.

@@ -1,20 +1,23 @@
-// RemoveRecord@0.1: one record per removed target, sent to the kernel's semantic ring through
-// Pipe::semantic_send, as cp and mv send theirs. Lanes (u64 each): target_ptr, target_len, size,
-// was_dir, trash_handle. size stays 0 until a stat-of-inode syscall exists.
+// RemoveRecord@0.2: one record per removed target, sent to the kernel's semantic ring through
+// Pipe::semantic_send, as cp and mv send theirs. Lanes (u64 each): target_hash_lo, target_hash_hi,
+// target_len, size, was_dir, trash_handle. Every process reads the ring, so the path travels as the
+// first 16 bytes of its BLAKE3, as mv's MoveRecord carries its paths. size stays 0 until a
+// stat-of-inode syscall exists.
 
 module Schema = structure {
 
-  // Ring tag: "RemoveR" then version byte 0x01, read most-significant byte first (cp's CopyRecord scheme).
-  pub let REMOVE_RECORD_SCHEMA : u64 = 0x52656D6F76655201
+  // Ring tag: "RemoveR" then version byte 0x02, read most-significant byte first (cp's CopyRecord scheme).
+  pub let REMOVE_RECORD_SCHEMA : u64 = 0x52656D6F76655202
 
   // RmAudit names the record by this label in its per-target output entry.
-  pub let SCHEMA_LABEL     : [u8; 17] = "RemoveRecord@0.1\0"
+  pub let SCHEMA_LABEL     : [u8; 17] = "RemoveRecord@0.2\0"
   pub let SCHEMA_LABEL_LEN : u64      = 16
 
-  pub let RECORD_BYTES : u64 = 40
+  pub let RECORD_BYTES : u64 = 48
 
   // The kernel copies the record before semantic_send returns, so one buffer serves every emit.
-  pub let mut _record_scratch      : [u64; 5] = uninit @align(8)
+  pub let mut _record_scratch      : [u64; 6] = uninit @align(8)
+  pub let mut _record_hash         : [u8; 32] = uninit @align(8)
   // Their sum is the number of record_emit calls (dry-run never emits).
   pub let mut record_emit_count    : u64      = uninit @align(8)
   pub let mut record_emit_err_count: u64      = uninit @align(8)
@@ -36,16 +39,28 @@ module Schema = structure {
   pub let record_emit : (u64, u64, u64, u64) -> u64 !{mem, sysreg} @{} =
     fn (target_ptr: u64) (target_len: u64) (was_dir: u64) (trash_handle: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "Lays the five lanes out in the record's wire order and sends them under RemoveRecord@0.1's tag.",
+      justification: "Hashes the path's target_len bytes, lays the six lanes out in wire order and sends them under RemoveRecord@0.2's tag. rbx/r12/r13 keep the length and the two flags across the hash.",
       block: {
-        sub rsp, 8;
+        push rbx;
+        push r12;
+        push r13;
+        mov rbx, rsi;
+        mov r12, rdx;
+        mov r13, rcx;
+        lea rdx, [rip + _record_hash];         // rdi, rsi: the path and its length
+        call paideia_crypto_blake3_hash;
+
         lea r11, [rip + _record_scratch];
-        mov [r11 + 0],  rdi;                   // target_ptr
-        mov [r11 + 8],  rsi;                   // target_len
+        lea r10, [rip + _record_hash];
+        mov rax, [r10 + 0];
+        mov [r11 + 0],  rax;                   // target_hash_lo
+        mov rax, [r10 + 8];
+        mov [r11 + 8],  rax;                   // target_hash_hi
+        mov [r11 + 16], rbx;                   // target_len
         xor rax, rax;
-        mov [r11 + 16], rax;                   // size
-        mov [r11 + 24], rdx;                   // was_dir
-        mov [r11 + 32], rcx;                   // trash_handle
+        mov [r11 + 24], rax;                   // size
+        mov [r11 + 32], r12;                   // was_dir
+        mov [r11 + 40], r13;                   // trash_handle
 
         mov rdi, REMOVE_RECORD_SCHEMA;
         mov rsi, r11;
@@ -60,7 +75,9 @@ module Schema = structure {
         mov rcx, [r11];
         add rcx, 1;
         mov [r11], rcx;
-        add rsp, 8;
+        pop r13;
+        pop r12;
+        pop rbx;
         ret;
       }
     }

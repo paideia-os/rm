@@ -1,0 +1,306 @@
+// The /system/ gate asks the broker for R_PDXFS_ADMIN on the seeded caps and proceeds only on a grant;
+// any other target proceeds holding nothing. A held grant is re-checked before each unlink and given
+// up after the target. Each case returns 0, or the number of the check that failed.
+// host-test: wrap elevate_user_request elevate_user_require
+
+module TestElevateGate = structure {
+
+  pub let TEG_SYSTEM   : [u8; 14] = "/system/a/b.c\0"
+  pub let TEG_HOME     : [u8; 10] = "/home/a.b\0"
+  pub let TEG_SYSTEMIC : [u8; 10] = "/systemic\0"
+
+  pub let mut _teg_args     : [u64; 5] = uninit @align(8)   // the request's kind, key, window, seed, grant
+  pub let mut _teg_rargs    : [u64; 3] = uninit @align(8)   // the require's grant, kind, key
+  pub let mut _teg_requests : u64 = uninit @align(8)
+  pub let mut _teg_requires : u64 = uninit @align(8)
+  pub let mut _teg_rq_rc    : u64 = uninit @align(8)        // what the stand-in request answers
+  pub let mut _teg_rr_rc    : u64 = uninit @align(8)        // and the stand-in require
+
+  pub let __wrap_elevate_user_request : (u64, u64, u64, u64, u64) -> u64 !{mem} @{} =
+    fn (kind: u64) (key: u64) (window_ns: u64) (seed: u64) (grant: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Records what the gate asked for and answers as the case set it.",
+      block: {
+        lea r11, [rip + _teg_args];
+        mov [r11 + 0], rdi;
+        mov [r11 + 8], rsi;
+        mov [r11 + 16], rdx;
+        mov [r11 + 24], rcx;
+        mov [r11 + 32], r8;
+        mov rax, [rip + _teg_requests];
+        add rax, 1;
+        mov [rip + _teg_requests], rax;
+        mov rax, [rip + _teg_rq_rc];
+        ret
+      }
+    }
+
+  pub let __wrap_elevate_user_require : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (grant: u64) (kind: u64) (key: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Records the re-check and answers as the case set it.",
+      block: {
+        lea r11, [rip + _teg_rargs];
+        mov [r11 + 0], rdi;
+        mov [r11 + 8], rsi;
+        mov [r11 + 16], rdx;
+        mov rax, [rip + _teg_requires];
+        add rax, 1;
+        mov [rip + _teg_requires], rax;
+        mov rax, [rip + _teg_rr_rc];
+        ret
+      }
+    }
+
+  // teg_begin(rq_rc, rr_rc): fresh gate state and stand-in answers.
+  pub let teg_begin : (u64, u64) -> () !{mem} @{} =
+    fn (rq_rc: u64) (rr_rc: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Every case starts from elevate_reset with zeroed stand-in counters.",
+      block: {
+        mov [rip + _teg_rq_rc], rdi;
+        mov [rip + _teg_rr_rc], rsi;
+        xor eax, eax;
+        mov [rip + _teg_requests], rax;
+        mov [rip + _teg_requires], rax;
+        sub rsp, 8;
+        call elevate_reset;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_other_targets : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Neither a home path nor a sibling of /system/ reaches the broker, and the unlink check passes holding nothing. rbx carries the step.",
+      block: {
+        push rbx;
+        xor edi, edi;
+        xor esi, esi;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_HOME];
+        call elevate_check_and_request;
+        cmp rax, 0;                      // RE_PROCEED
+        jne teg_ot_fail;
+        mov rbx, 2;
+        lea rdi, [rip + TEG_SYSTEMIC];
+        call elevate_check_and_request;
+        cmp rax, 0;
+        jne teg_ot_fail;
+        mov rbx, 3;
+        mov rax, [rip + _teg_requests];
+        cmp rax, 0;
+        jne teg_ot_fail;
+        mov rbx, 4;
+        call elevate_require_held;
+        cmp rax, 0;
+        jne teg_ot_fail;
+        mov rax, [rip + _teg_requires];
+        cmp rax, 0;
+        jne teg_ot_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_ot_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_granted : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "The request names the kind, no key, the unlink window, the image's seed and rm's grant record; the re-check names the same grant and kind; a dropped grant asks nothing more. rbx carries the step.",
+      block: {
+        push rbx;
+        xor edi, edi;                    // ELVU_OK
+        xor esi, esi;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_SYSTEM];
+        call elevate_check_and_request;
+        cmp rax, 0;                      // RE_PROCEED
+        jne teg_gr_fail;
+        mov rbx, 2;
+        mov rax, [rip + _teg_requests];
+        cmp rax, 1;
+        jne teg_gr_fail;
+        lea r11, [rip + _teg_args];
+        mov rbx, 3;
+        mov rax, [r11 + 0];
+        mov rcx, ELVU_KIND_PDXFS_ADMIN;
+        cmp rax, rcx;
+        jne teg_gr_fail;
+        mov rbx, 4;
+        mov rax, [r11 + 8];
+        cmp rax, 0;
+        jne teg_gr_fail;
+        mov rbx, 5;
+        mov rax, [r11 + 16];
+        mov rcx, ELV_CAP_R_UNLINK;
+        cmp rax, rcx;
+        jne teg_gr_fail;
+        mov rbx, 6;
+        mov rax, [r11 + 24];
+        lea rcx, [rip + _init_caps];
+        cmp rax, rcx;
+        jne teg_gr_fail;
+        mov rbx, 7;
+        mov rax, [r11 + 32];
+        lea rcx, [rip + rm_elevate_grant];
+        cmp rax, rcx;
+        jne teg_gr_fail;
+
+        mov rbx, 8;
+        call elevate_require_held;
+        cmp rax, 0;
+        jne teg_gr_fail;
+        mov rbx, 9;
+        lea r11, [rip + _teg_rargs];
+        mov rax, [r11 + 0];
+        lea rcx, [rip + rm_elevate_grant];
+        cmp rax, rcx;
+        jne teg_gr_fail;
+        mov rax, [r11 + 8];
+        mov rcx, ELVU_KIND_PDXFS_ADMIN;
+        cmp rax, rcx;
+        jne teg_gr_fail;
+        mov rax, [r11 + 16];
+        cmp rax, 0;
+        jne teg_gr_fail;
+
+        mov rbx, 10;
+        call elevate_drop;
+        call elevate_require_held;
+        cmp rax, 0;
+        jne teg_gr_fail;
+        mov rax, [rip + _teg_requires];
+        cmp rax, 1;
+        jne teg_gr_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_gr_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_refused : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "A refused request blocks the target and leaves nothing held. rbx carries the step.",
+      block: {
+        push rbx;
+        mov rdi, ELVU_ERR_DENIED;
+        xor esi, esi;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_SYSTEM];
+        call elevate_check_and_request;
+        cmp rax, 1;                      // RE_BLOCKED
+        jne teg_rf_fail;
+        mov rbx, 2;
+        mov rax, [rip + elevate_held];
+        cmp rax, 0;
+        jne teg_rf_fail;
+        mov rbx, 3;
+        mov rax, [rip + elevate_err_count];
+        cmp rax, 1;
+        jne teg_rf_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_rf_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_lapsed : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "A grant that lapses before the unlink refuses it with the client's answer and counts as an elevate refusal. rbx carries the step.",
+      block: {
+        push rbx;
+        xor edi, edi;
+        mov rsi, ELVU_ERR_EXPIRED;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_SYSTEM];
+        call elevate_check_and_request;
+        cmp rax, 0;
+        jne teg_lp_fail;
+        mov rbx, 2;
+        call elevate_require_held;
+        mov rcx, ELVU_ERR_EXPIRED;
+        cmp rax, rcx;
+        jne teg_lp_fail;
+        mov rbx, 3;
+        mov rax, [rip + elevate_err_count];
+        cmp rax, 1;
+        jne teg_lp_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_lp_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  // The seed is what elevate_user_request accepts: a KIND_IPC_ENDPOINT send cap on the broker's
+  // endpoint, then a KIND_IPC_ENDPOINT receive cap.
+  pub let elevate_gate_case_seed : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Reads the sidecar the loader reads, field by field.",
+      block: {
+        mov rax, [rip + _init_caps_count];
+        cmp rax, 2;
+        jne teg_sd_1;
+        lea r11, [rip + _init_caps];
+        mov rax, [r11 + 0];
+        shr rax, 16;
+        and rax, 0xFFFF;
+        cmp rax, 5;                      // KIND_IPC_ENDPOINT
+        jne teg_sd_2;
+        mov rax, [r11 + 8];
+        mov rcx, ELVU_BROKER_ENDPOINT;
+        cmp rax, rcx;                    // direction 0 on the broker's endpoint
+        jne teg_sd_3;
+        mov rax, [r11 + 16];
+        shr rax, 16;
+        and rax, 0xFFFF;
+        cmp rax, 5;
+        jne teg_sd_4;
+        mov rax, [r11 + 24];
+        shr rax, 16;
+        cmp rax, 1;                      // direction 1
+        jne teg_sd_5;
+        xor eax, eax;
+        ret;
+      teg_sd_1:
+        mov rax, 1;
+        ret;
+      teg_sd_2:
+        mov rax, 2;
+        ret;
+      teg_sd_3:
+        mov rax, 3;
+        ret;
+      teg_sd_4:
+        mov rax, 4;
+        ret;
+      teg_sd_5:
+        mov rax, 5;
+        ret
+      }
+    }
+}
