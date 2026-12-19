@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 1.3.2 — 2026-12-19
+
+- `Pdxfs::pdxfs_txn_open_root(mode)` opens a txn from the root volume's KIND_VOLUME cap (`PDXFS_TXN_ROOT_VOLUME_SLOT`), the parent sysno 70 takes; caps.decl declares `KIND_VOLUME (write, <root>)` in place of `KIND_PDXFS_VOL` (paideia-os #2778).
+
 ## 1.3.1 — 2026-12-19
 
 - `pdxfs_txn_begin` takes `(parent_slot, mode)`, matching paideia-os syscall-table row 70; the kernel now assigns the txn id (paideia-os #2776).

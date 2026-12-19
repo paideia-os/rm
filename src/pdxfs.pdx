@@ -43,7 +43,7 @@
 // -------------------------------------------------
 //   - Module Pdxfs (PascalCase basename matches src/pdxfs.pdx).
 //   - Leaf trampolines: no callee-save touched, no push/pop parity,
-//     no cross-module calls.
+//     no cross-module calls; pdxfs_txn_open_root is the one caller.
 //   - sysreg effect for the SYSCALL clobber (rcx, r11 per the amd64
 //     fast-syscall convention).
 //   - Every immediate <= 0x7FFFFFFF (max seen: 81).
@@ -107,6 +107,21 @@ module Pdxfs = structure {
       block: {
         mov rax, 80;                       // SYSCALL_RMDIR
         syscall;
+        ret
+      }
+    }
+
+  // pdxfs_txn_open_root(mode) -> txn cap_slot | -errno: a txn on the root volume, through its kernel-held cap.
+  pub let pdxfs_txn_open_root : (u64) -> u64 !{mem, sysreg} @{} =
+    fn (mode: u64) -> unsafe {
+      effects: {mem, sysreg}, capabilities: {},
+      justification: "The kernel journals txns into the root volume only, so its cap is the parent (paideia-os design/kernel/pdxfs-syscalls.md §4); no syscall maps a path to its volume's cap yet.",
+      block: {
+        sub rsp, 8;
+        mov rsi, rdi;                      // mode
+        mov rdi, 176;                      // PdxfsTxn::PDXFS_TXN_ROOT_VOLUME_SLOT
+        call pdxfs_txn_begin;
+        add rsp, 8;
         ret
       }
     }

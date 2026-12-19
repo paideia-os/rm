@@ -250,6 +250,7 @@ Findings from `design/enhancement-plan.md`; issues #18-#27 (milestone
   loader-narrowing answer neither of which exist yet; see issue #19
   and enhancement-plan.md §11 items 1-2), #20, #21, #22, #24.
 - `src/pdxfs_txn.pdx` (1.3.1, paideia-os #2776): `pdxfs_txn_begin(parent_slot, mode)` agrees with syscall-table row 70.
+- 1.3.2 (paideia-os #2778): `Pdxfs::pdxfs_txn_open_root` opens from the root volume's cap; no rm path opens a txn yet. L1: `tests/test_txn_root.pdx`.
 
 ## Upstream substrate (paideia-os, at HEAD 2026-08-21)
 

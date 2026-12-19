@@ -66,9 +66,8 @@
 // RmRemove::rm_process_one / RmWalk::walk_recursive's existing direct
 // Pdxfs::pdxfs_unlink / pdxfs_rmdir call sites onto a TXN-wrapped
 // begin/add_unlink/commit/abort sequence is a follow-up body edit at
-// those call sites, not a signature or caps.decl change here (the
-// KIND_PDXFS_VOL row caps.decl already declares per R90-XREPO.013.
-// M3-005, v1.2.0 #28, covers this adoption).
+// those call sites. Pdxfs::pdxfs_txn_open_root opens from the root
+// volume's cap, the KIND_VOLUME row caps.decl declares.
 //
 // paideia-as compliance
 // ---------------------
@@ -93,6 +92,9 @@ module PdxfsTxn = structure {
   pub let SYS_PDXFS_TXN_COMMIT : u64 = 104
   pub let SYS_PDXFS_TXN_ABORT  : u64 = 105
   pub let SYS_PDXFS_UNDO_WRITE : u64 = 107
+
+  // paideia-os MBOT_ROOT_VOLUME_CAP_SLOT: the boot root volume's kernel-held cap, which any task may name.
+  pub let PDXFS_TXN_ROOT_VOLUME_SLOT : u64 = 176
 
   // pdxfs_txn_begin(parent_slot, mode) -> txn_slot_or_errno: paideia-os
   // design/user/syscall-table.md row 70; paideia-os canaries.tsv pins
