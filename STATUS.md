@@ -2,7 +2,7 @@
 
 **Wave:** R50 (Wave 2)
 **Current milestone:** M5 (signed 1.0.0 release) — complete
-**Version:** 2.0.1 (see the 2.0.1 line at the end of the enhancement section)
+**Version:** 2.1.0 (the /system gate judges the canonical path; see CHANGELOG)
 
 See `design/tooling/r49-r50-plan.md` §5.8 in paideia-os for the full
 breakdown.

@@ -1,4 +1,4 @@
-// src/elevate.pdx -- the elevate hop for a target under /system/.
+// src/elevate.pdx -- the elevate hop for /system and any target under it.
 //
 // rm asks svc.elevate-broker for R_PDXFS_ADMIN before such a target is removed; RmPdxfs re-checks the
 // grant before every unlink and rmdir, and rm_remove_body gives it up once the target is done. The
@@ -17,9 +17,9 @@ module Elevate = structure {
     0x0000000000010020
   ]
 
-  // The trailing '/' is the subtree boundary: "/systemic" does not match.
-  pub let SYSTEM_PREFIX     : [u8; 8] = "/system/"
-  pub let SYSTEM_PREFIX_LEN : u64     = 8
+  // A match must end at a NUL or a '/', so "/systemic" is not under it.
+  pub let SYSTEM_PREFIX     : [u8; 7] = "/system"
+  pub let SYSTEM_PREFIX_LEN : u64     = 7
 
   pub let RE_PROCEED : u64 = 0
   pub let RE_BLOCKED : u64 = 1
@@ -29,7 +29,7 @@ module Elevate = structure {
   pub let mut rm_elevate_grant : [u64; 3] = uninit @align(8)
   pub let mut elevate_held     : u64      = uninit @align(8)
 
-  // scanned: every check; needed: /system/ matches; ok/err: granted or refused requests and requires;
+  // scanned: every check; needed: /system matches; ok/err: granted or refused requests and requires;
   // last_ret: the last elevate_user_* answer.
   pub let mut elevate_scanned_count : u64 = uninit @align(8)
   pub let mut elevate_needed_count  : u64 = uninit @align(8)
@@ -58,12 +58,12 @@ module Elevate = structure {
     }
 
   // elevate_check_and_request(target_ptr) -> RE_PROCEED | RE_BLOCKED
-  //   A target under /system/ proceeds only on a grant of R_PDXFS_ADMIN; any other target proceeds
-  //   with nothing held.
+  //   /system or a target under it proceeds only on a grant of R_PDXFS_ADMIN; any other target
+  //   proceeds with nothing held. target_ptr is canonical (Resolve::resolve_target).
   pub let elevate_check_and_request : (u64) -> u64 !{mem, sysreg} @{cap, sched} =
     fn (target_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {cap, sched},
-      justification: "Runs on the resolved path, so a relative argv cannot dodge the prefix. Every refusal of the request blocks the target; the broker's verdict, not its reachability, is what lets it through.",
+      justification: "Runs on the canonical resolved path, which is also the one removed, so neither a relative argv nor '//', '.' or '..' can dodge the prefix. Every refusal of the request blocks the target; the broker's verdict, not its reachability, lets it through.",
       block: {
         push rbx;
         mov rbx, rdi;
@@ -75,12 +75,10 @@ module Elevate = structure {
 
         xor rcx, rcx;
       re_scan_head:
-        cmp rcx, 8;                            // SYSTEM_PREFIX_LEN
-        jae re_scan_matched;
+        cmp rcx, 7;                            // SYSTEM_PREFIX_LEN
+        jae re_scan_boundary;
         xor rax, rax;
-        mov_b rax, [rbx + rcx];
-        cmp rax, 0;
-        je  re_no_elevate;                     // shorter than the prefix
+        mov_b rax, [rbx + rcx];                // a shorter target mismatches on its NUL
         lea r11, [rip + SYSTEM_PREFIX];
         xor r9, r9;
         mov_b r9, [r11 + rcx];
@@ -88,6 +86,14 @@ module Elevate = structure {
         jne re_no_elevate;
         add rcx, 1;
         jmp re_scan_head;
+
+      re_scan_boundary:
+        xor rax, rax;
+        mov_b rax, [rbx + rcx];
+        cmp rax, 0;                            // /system itself
+        je  re_scan_matched;
+        cmp rax, 0x2F;                         // '/': under it
+        jne re_no_elevate;
 
       re_scan_matched:
         mov rax, [rip + elevate_needed_count];

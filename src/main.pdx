@@ -66,16 +66,14 @@ module Main = structure {
   // replaces this with a `doc rm --help` invocation once doc.M2 lands;
   // M1 keeps the message small and hand-rolled so rm has no dep on
   // `doc` at M1 (mirror of pkg / mkdir / cat discipline).
-  pub let PARSE_FAIL_MSG : [u8; 38] =
-    "rm: argv parse error (run 'rm --help')\n"
-  pub let PARSE_FAIL_MSG_LEN : u64 = 38
+  pub let PARSE_FAIL_MSG : [u8; 39] = "rm: argv parse error (run 'rm --help')\n"
+  pub let PARSE_FAIL_MSG_LEN : u64 = 39
 
   // Emitted on stderr when the caller supplied zero positionals. The
   // message names the M1 flag vocabulary in the order §5.8 lists it
   // so a caller who runs `rm` alone sees exactly what M1 supports.
-  pub let USAGE_MSG : [u8; 46] =
-    "usage: rm [-r|-f|-v|--wipe|--dry-run] <path>\n"
-  pub let USAGE_MSG_LEN : u64 = 46
+  pub let USAGE_MSG : [u8; 45] = "usage: rm [-r|-f|-v|--wipe|--dry-run] <path>\n"
+  pub let USAGE_MSG_LEN : u64 = 45
 
   // -- ENH-007 (issue #25) unknown-flag diagnostic ---------------------
   // Emitted on stderr as three sys_write calls whenever RmFlags::
@@ -161,7 +159,7 @@ module Main = structure {
 
         // Parse failed: print diagnostic on stderr, return EXIT_USAGE.
         lea rdi, [rip + PARSE_FAIL_MSG];
-        mov rsi, 38;                           // PARSE_FAIL_MSG_LEN
+        mov rsi, PARSE_FAIL_MSG_LEN;
         call print_err;
         mov rax, EXIT_USAGE;
         jmp rm_main_epilogue;
@@ -226,7 +224,7 @@ module Main = structure {
 
         // No positional supplied → print USAGE_MSG on stderr, return 2.
         lea rdi, [rip + USAGE_MSG];
-        mov rsi, 46;                           // USAGE_MSG_LEN
+        mov rsi, USAGE_MSG_LEN;
         call print_err;
         mov rax, EXIT_USAGE;
         jmp rm_main_epilogue;

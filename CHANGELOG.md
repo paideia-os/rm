@@ -5,6 +5,12 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.1.0 — 2026-12-19
+
+- `resolve_target` canonicalises the joined path (`//`, `.`, `..`) before the gate and the removal read it, so neither can carry a target past the other.
+- The elevate gate covers `/system` itself and any path under it; `/systemic` and `/home/system` do not match.
+- `PARSE_FAIL_MSG` and `USAGE_MSG` lengths match their literals.
+
 ## 2.0.1 — 2026-12-19
 
 - The RemoveRecord, undo entry, audit line and removed count follow a successful unlink or rmdir; a refused one (a lapsed grant included) leaves none of them.

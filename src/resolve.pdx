@@ -1,65 +1,8 @@
-// src/resolve.pdx -- rm v1.2.0 (Closes paideia-os/rm#19)
-// RmResolve module: absolute-path resolver via sys_getcwd + join.
+// src/resolve.pdx -- Resolve: an argv path to the canonical absolute path rm gates and removes.
 //
-// Scope (v1.2.0)
-// --------------
-// rm 1.0/1.1's elevate gate compared the raw argv bytes against the
-// literal "/system/" prefix, so `rm ../../system/passwd` and
-// `rm foo` (from cwd == /system) both slipped past the gate
-// unresolved. Enhancement-plan §3 (Finding B) marked this as a
-// SECURITY defect (issue #19) and named it as the same class as the
-// -r bypass (#18, closed at v1.1). #20 (--wipe takes no elevate hop
-// on non-/system) is a shared consequence: once the gate operates on
-// the RESOLVED path, --wipe under /system correctly requires
-// elevate, and --wipe outside /system correctly does not.
-//
-// The v1.1-A cwd substrate landed in-kernel at R86.M1-003 (paideia-
-// os #1956) with sys_getcwd (sysno 86, ring-3 shape:
-// rdi=buf_va, rsi=buf_len, rax = bytes-written-including-NUL or
-// -errno). mkdir v1.1-B (paideia-os/mkdir#25) and cp v1.1-B
-// (paideia-os/cp#21) are the shape references.
-//
-// Contract
-// --------
-// resolve_target(argv_ptr) -> resolved_ptr
-//
-// Behaviour:
-//   argv[0] == '/'   -> ABSOLUTE. Returns argv_ptr verbatim; publishes
-//                        argv_ptr + strlen(argv_ptr) to
-//                        rm_resolved_ptr / rm_resolved_len.
-//   argv[0] == NUL   -> DEGENERATE. Returns 0; publishes 0/0.
-//   any other byte   -> RELATIVE. Calls sys_getcwd into _rm_cwd_scratch,
-//                        joins cwd + '/' + argv[i] into _rm_resolved_scratch,
-//                        publishes &_rm_resolved_scratch + join_len, returns
-//                        &_rm_resolved_scratch.
-//
-// The .bss buffers are single-flow: `resolve_target` is called once
-// per positional in the RmRemove loop, and the .bss slots survive
-// only until the next call. Consumers that need the resolved bytes
-// across another resolve call must snapshot them (rm_remove_body does
-// not; it uses the resolved pointer only within the same loop
-// iteration).
-//
-// Path normalisation (../ folding) is a POST-v1.2 concern -- the
-// full canonicaliser lands with the R57 substrate expansion. At
-// v1.2 the elevate gate remains defence-in-depth: the //system/
-// prefix scan on the cwd-joined path catches `rm foo` from
-// /system/... (Finding B primary case), and `rm ../..//system/x`
-// still slips past the prefix scan but goes through sys_unlink
-// which itself walks the path via mount_root_vnode + path_resolve
-// (kernel-side canonicalisation). Documented in caps.decl adoption
-// note under v1.2.0.
-//
-// paideia-as compliance (v0.36+ encoder discipline)
-// -------------------------------------------------
-//   - Module RmResolve (PascalCase basename matches src/resolve.pdx).
-//   - No test mnemonic; every zero-check via cmp reg, 0.
-//   - Every cmp reg, imm <= 0x7FFFFFFF (max seen: 256).
-//   - r11 is scratch (used for every lea).
-//   - Byte loads use xor rax, rax; mov_b rax, [ptr] per the #1248
-//     mitigation.
-//   - Labels prefixed rm_resolve_ to dodge paideia-as reserved
-//     keywords (loop, if, let, fn, pub, mut, struct, unsafe, block).
+// A relative argv joins the cwd (sys_getcwd); either form is then canonicalised into
+// _rm_resolved_scratch. The /system gate and the removal read the same bytes, so '//', '.' and
+// '..' cannot carry a target past the gate, and the kernel never sees a '..' the gate did not.
 
 module Resolve = structure {
 
@@ -71,21 +14,8 @@ module Resolve = structure {
   //    can safely feed pdxfs_unlink/pdxfs_rmdir.
   pub let PATH_MAX_BYTES : u64 = 255
 
-  // -- .bss scratch buffers + published resolution ---------------------
-  //
-  // _rm_cwd_scratch      -- sys_getcwd destination (256B matches
-  //                          SYS_GETCWD_PATH_MAX in the kernel header).
-  // _rm_resolved_scratch -- join buffer (256B matches
-  //                          SYS_UNLINK_PATH_MAX-1 + NUL).
-  // rm_resolved_ptr      -- published pointer to the resolved bytes.
-  //                          Either argv_ptr (absolute case) or
-  //                          &_rm_resolved_scratch (relative case).
-  // rm_resolved_len      -- byte length (NUL excluded).
-  // rm_resolve_errors    -- bumped whenever sys_getcwd returned <0 or
-  //                          the join would overflow PATH_MAX_BYTES.
-  //                          Observability signal for the M4 smoke;
-  //                          the caller distinguishes "resolve failed"
-  //                          from "resolved OK" via rm_resolved_ptr == 0.
+  // _rm_cwd_scratch takes sys_getcwd's answer; _rm_resolved_scratch the canonical path, which
+  // rm_resolved_ptr/_len publish (0/0 on a failure). rm_resolve_errors counts the failures.
   pub let mut _rm_cwd_scratch      : [u8; 256] = uninit @align(8)
   pub let mut _rm_resolved_scratch : [u8; 256] = uninit @align(8)
   pub let mut rm_resolved_ptr      : u64       = uninit @align(8)
@@ -114,40 +44,105 @@ module Resolve = structure {
       }
     }
 
-  // ============================================================================
-  // resolve_target(argv_ptr) -> resolved_ptr
-  //
-  // Signature: resolve_target : (u64) -> u64 !{mem, sysreg} @{}
-  // RDI (input):  argv_ptr -- NUL-terminated path (from pos_ptrs[i])
-  // RAX (output): resolved_ptr:
-  //                 argv_ptr             on absolute-path fast path
-  //                 &_rm_resolved_scratch on relative-path resolve
-  //                 0                    on any failure (empty argv,
-  //                                       sys_getcwd < 0, join overflow)
-  //
-  // Register plan (1-push prologue + 8-byte pad):
-  //   rbx = argv_ptr    (preserved across the getcwd syscall)
-  //   r12 = user_len    (strlen of argv_ptr; preserved across the copy)
-  //   r13 = cwd_len     (sys_getcwd return - 1)
-  //   [rsp+0] = pad     (keeps rsp%16 == 0 at the SYSCALL site)
-  //   rcx, rdx, rax, r8, r9, r10, r11 = scratch
-  //
-  // Entry rsp % 16 == 8 (SysV). push rbx -> 0. push r12 -> 8. push r13
-  // -> 0. sub rsp, 8 -> 8 [wait, that's not aligned]... let me recount.
-  //
-  // Actually: entry rsp%16 == 8. push rbx: 8-8 = 0 mod 16. push r12:
-  // 0-8 = 8. push r13: 8-8 = 0. No extra pad needed -- three pushes
-  // land us at 0 for the SYSCALL. No sub rsp needed.
-  // ============================================================================
+  // resolve_canon(src, len, dst) -> canonical length. src[0..len) is an absolute path; dst (256 bytes, may
+  // be src) receives it with repeated '/' collapsed, '.' dropped, '..' popping one segment but never past
+  // '/', no trailing '/', and a NUL. The output never outgrows the input read so far, so in place is safe.
+  pub let resolve_canon : (u64, u64, u64) -> u64 !{mem} @{} =
+    fn (src: u64) (len: u64) (dst: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Lexical: rm removes these same bytes, so the kernel never walks a '..' or '//' the gate did not see. In place, a write lands only on a byte already read, or on the '/' or end the read cursor rests on.",
+      block: {
+        mov rax, 0x2F;                         // '/'
+        mov_b [rdx], rax;
+        mov r8, 1;                             // write cursor, just past a '/'
+        xor rcx, rcx;                          // read cursor
+
+      rm_canon_seg:
+        cmp rcx, rsi;
+        jae rm_canon_end;
+        xor rax, rax;
+        mov_b rax, [rdi + rcx];
+        cmp rax, 0x2F;
+        jne rm_canon_seg_start;
+        add rcx, 1;
+        jmp rm_canon_seg;
+
+      rm_canon_seg_start:
+        mov r9, rcx;                           // segment start
+      rm_canon_seg_scan:
+        add rcx, 1;
+        cmp rcx, rsi;
+        jae rm_canon_seg_end;
+        xor rax, rax;
+        mov_b rax, [rdi + rcx];
+        cmp rax, 0x2F;
+        jne rm_canon_seg_scan;
+
+      rm_canon_seg_end:
+        mov r10, rcx;
+        sub r10, r9;                           // segment length, at least 1
+        xor rax, rax;
+        mov_b rax, [rdi + r9];
+        cmp rax, 0x2E;                         // '.'
+        jne rm_canon_copy;
+        cmp r10, 1;
+        je  rm_canon_seg;                      // "."
+        cmp r10, 2;
+        jne rm_canon_copy;
+        xor rax, rax;
+        mov_b rax, [rdi + r9 + 1];
+        cmp rax, 0x2E;
+        jne rm_canon_copy;
+        cmp r8, 1;                             // "..": at the root it stays there
+        je  rm_canon_seg;
+        sub r8, 1;                             // onto the segment's trailing '/'
+      rm_canon_pop:
+        mov r10, r8;
+        sub r10, 1;
+        xor rax, rax;
+        mov_b rax, [rdx + r10];
+        cmp rax, 0x2F;
+        je  rm_canon_seg;
+        mov r8, r10;
+        jmp rm_canon_pop;
+
+      rm_canon_copy:
+        cmp r9, rcx;
+        jae rm_canon_copy_done;
+        xor rax, rax;
+        mov_b rax, [rdi + r9];
+        mov_b [rdx + r8], rax;
+        add r9, 1;
+        add r8, 1;
+        jmp rm_canon_copy;
+      rm_canon_copy_done:
+        mov rax, 0x2F;
+        mov_b [rdx + r8], rax;
+        add r8, 1;
+        jmp rm_canon_seg;
+
+      rm_canon_end:
+        cmp r8, 1;
+        je  rm_canon_nul;
+        sub r8, 1;                             // no trailing '/'
+      rm_canon_nul:
+        xor rax, rax;
+        mov_b [rdx + r8], rax;
+        mov rax, r8;
+        ret
+      }
+    }
+
+  // resolve_target(argv_ptr) -> &_rm_resolved_scratch holding the canonical absolute path, or 0 for an
+  // empty argv, a refused sys_getcwd, a cwd that is not absolute, or a path over PATH_MAX_BYTES.
   pub let resolve_target : (u64) -> u64 !{mem, sysreg} @{} =
     fn (argv_ptr: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
-      justification: "rm v1.2.0 resolve_target (Closes paideia-os/rm#19). Classifies argv[0]: NUL -> return 0 (degenerate empty argv); '/' -> absolute fast path, publishes argv_ptr + strlen, returns argv_ptr; anything else -> relative path, calls sys_getcwd (sysno 86, R86.M1-003 kernel body sys_getcwd.pdx) into _rm_cwd_scratch with buf_len=256, copies cwd+'/'+argv into _rm_resolved_scratch, publishes &_rm_resolved_scratch + join_len, returns &_rm_resolved_scratch. Failure classes (sys_getcwd < 0, join overflow > PATH_MAX_BYTES) bump rm_resolve_errors + return 0; caller (rm_remove_body) treats 0 as blocked. 3-push prologue (rbx=argv_ptr, r12=user_len, r13=cwd_len) aligns rsp%16 for the SYSCALL (entry %16==8 -> 3*8=24 -> 8+24=32 -> %16==0). All five SysV callee-save regs preserved by the SYSCALL contract; rbx/r12/r13 stay live across every nested op. Inline bounded strlen(argv_ptr) uses xor+mov_b per #1248. Separator byte inserted only when cwd != '/' (rcx guard: cwd_len==1 && cwd[0]=='/' -> no sep). Byte copies via base+index SIB addressing (mov_b rax,[rsi+rcx*1]; mov_b [rdi+rcx*1],rax) proven at mkdir_cpy_cwd_top L419+. Encoder discipline: no test rN,rN (all zero-checks via cmp reg,0), no and rN,imm64 on r8-r15, no 2-op imul, every cmp immediate <= 256 fits imm16. r11 scratch across every lea/imm-stage; no overlap with syscall clobbers because r11 is written afresh after each SYSCALL. Labels prefixed rm_resolve_ to dodge reserved keywords.",
+      justification: "Every failure returns 0, which rm_remove_body treats as blocked. A cwd that is not absolute fails too: the gate's prefix test only means something on an absolute path. rbx, r12 and r13 hold argv, its length and the cwd length.",
       block: {
-        // Prologue: 3-push aligns rsp%16 to 0 for the syscall.
-        push rbx;                              // rsp%16: 8 -> 0
-        push r12;                              // rsp%16: 0 -> 8
-        push r13;                              // rsp%16: 8 -> 0
+        push rbx;
+        push r12;
+        push r13;
 
         mov rbx, rdi;                          // rbx = argv_ptr
 
@@ -160,24 +155,21 @@ module Resolve = structure {
         je  rm_resolve_absolute;
 
         // ---- Relative path: sys_getcwd + join ----------------------
-
-        // sys_getcwd(&_rm_cwd_scratch, 256)
         lea rdi, [rip + _rm_cwd_scratch];
         mov rsi, 256;
-        mov rax, 86;                           // SYSCALL_GETCWD
+        mov rax, SYSCALL_GETCWD;
         syscall;
-
-        // rax < 0 -> failure. Signed compare on a u64: sign-bit set
-        // means negative-errno. Test via cmp rax, 0; jl requires the
-        // signed sense. Use cmp with 0 and jl.
         cmp rax, 0;
-        jl  rm_resolve_fail;
-        cmp rax, 0;
-        je  rm_resolve_fail;                   // 0 bytes -> also fail
+        jle rm_resolve_fail;                   // -errno, or nothing written
 
         // cwd_len = rax - 1 (excluding NUL).
         mov r13, rax;
         sub r13, 1;
+        lea r11, [rip + _rm_cwd_scratch];
+        xor rax, rax;
+        mov_b rax, [r11];
+        cmp rax, 0x2F;
+        jne rm_resolve_fail;
 
         // ---- Inline bounded strlen(rbx); cap at PATH_MAX_BYTES -----
         xor r12, r12;
@@ -261,31 +253,16 @@ module Resolve = structure {
         jmp rm_resolve_cpy_user_top;
 
       rm_resolve_cpy_user_done:
-        // NUL-terminate at r8.
-        lea r11, [rip + _rm_resolved_scratch];
-        mov r9, r11;
-        add r9, r8;
-        xor rax, rax;
-        mov_b [r9], rax;
-
-        // Publish resolved pointer + length.
-        lea r11, [rip + _rm_resolved_scratch];
-        lea r9, [rip + rm_resolved_ptr];
-        mov [r9], r11;
-        lea r9, [rip + rm_resolved_len];
-        mov [r9], r8;
-
-        mov rax, r11;                          // return &_rm_resolved_scratch
-        pop r13;
-        pop r12;
-        pop rbx;
-        ret;
+        lea rdi, [rip + _rm_resolved_scratch];
+        mov rsi, r8;                           // the join's length
+        mov rdx, rdi;                          // canonicalised in place
+        call resolve_canon;
+        jmp rm_resolve_publish;
 
       rm_resolve_absolute:
-        // ---- Absolute path: publish argv_ptr + strlen -------------
         xor r12, r12;
       rm_resolve_alen_top:
-        cmp r12, 255;
+        cmp r12, 255;                          // PATH_MAX_BYTES
         jae rm_resolve_fail;
         xor rax, rax;
         mov rcx, rbx;
@@ -297,11 +274,17 @@ module Resolve = structure {
         jmp rm_resolve_alen_top;
 
       rm_resolve_alen_done:
-        lea r11, [rip + rm_resolved_ptr];
-        mov [r11], rbx;
+        mov rdi, rbx;
+        mov rsi, r12;
+        lea rdx, [rip + _rm_resolved_scratch];
+        call resolve_canon;
+
+      rm_resolve_publish:
         lea r11, [rip + rm_resolved_len];
-        mov [r11], r12;
-        mov rax, rbx;
+        mov [r11], rax;
+        lea rax, [rip + _rm_resolved_scratch];
+        lea r11, [rip + rm_resolved_ptr];
+        mov [r11], rax;
         pop r13;
         pop r12;
         pop rbx;

@@ -1,6 +1,7 @@
-// The /system/ gate asks the broker for R_PDXFS_ADMIN on the seeded caps and proceeds only on a grant;
-// any other target proceeds holding nothing. A held grant is re-checked before each unlink and given
-// up after the target. Each case returns 0, or the number of the check that failed.
+// The gate asks the broker for R_PDXFS_ADMIN on the seeded caps for /system or any path under it, judged
+// on the canonical path resolve_target yields, and proceeds only on a grant; any other target proceeds
+// holding nothing. A held grant is re-checked before each unlink and given up after the target.
+// Each case returns 0, or the number of the check that failed.
 // host-test: wrap elevate_user_request elevate_user_require
 
 module TestElevateGate = structure {
@@ -8,6 +9,19 @@ module TestElevateGate = structure {
   pub let TEG_SYSTEM   : [u8; 14] = "/system/a/b.c\0"
   pub let TEG_HOME     : [u8; 10] = "/home/a.b\0"
   pub let TEG_SYSTEMIC : [u8; 10] = "/systemic\0"
+
+  pub let TEG_BARE : [u8; 8] = "/system\0"
+  pub let TEG_UNDER : [u8; 10] = "/system/x\0"
+  pub let TEG_DSLASH : [u8; 11] = "//system/x\0"
+  pub let TEG_DOTDOT : [u8; 15] = "/a/../system/x\0"
+  pub let TEG_SYSX : [u8; 9] = "/systemx\0"
+  pub let TEG_HOMESYS : [u8; 15] = "/home/system/x\0"
+  // Canonicalisation inputs; TEG_UNDER, "/" and TEG_C4 itself are the outputs.
+  pub let TEG_C1 : [u8; 14] = "//system/./x/\0"
+  pub let TEG_C2 : [u8; 14] = "/a/b/../../..\0"
+  pub let TEG_C3 : [u8; 11] = "/system/..\0"
+  pub let TEG_C4 : [u8; 14] = "/a/.b/..c/...\0"
+  pub let TEG_ROOT : [u8; 2] = "/\0"
 
   pub let mut _teg_args     : [u64; 5] = uninit @align(8)   // the request's kind, key, window, seed, grant
   pub let mut _teg_rargs    : [u64; 3] = uninit @align(8)   // the require's grant, kind, key
@@ -66,6 +80,194 @@ module TestElevateGate = structure {
         sub rsp, 8;
         call elevate_reset;
         add rsp, 8;
+        ret
+      }
+    }
+
+  // teg_gate(path) -> what elevate_check_and_request answers for resolve_target(path), the order rm_remove_body
+  // runs them in; 2 when the path does not resolve.
+  pub let teg_gate : (u64) -> u64 !{mem} @{} =
+    fn (path: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Gates exactly what resolve_target hands on, as rm_remove_body does.",
+      block: {
+        sub rsp, 8;
+        call resolve_target;
+        cmp rax, 0;
+        je  teg_g_unresolved;
+        mov rdi, rax;
+        call elevate_check_and_request;
+        add rsp, 8;
+        ret;
+      teg_g_unresolved:
+        mov rax, 2;
+        add rsp, 8;
+        ret
+      }
+    }
+
+  // teg_canon(path, want) -> 0 when resolve_target(path) yields want byte for byte, else 1.
+  pub let teg_canon : (u64, u64) -> u64 !{mem} @{} =
+    fn (path: u64) (want: u64) -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Compares through the shared NUL, so neither string is read past its end. rbx keeps want across the resolve.",
+      block: {
+        push rbx;
+        mov rbx, rsi;
+        call resolve_target;
+        cmp rax, 0;
+        je  teg_cn_no;
+        xor rcx, rcx;
+      teg_cn_byte:
+        xor rdx, rdx;
+        mov_b rdx, [rax + rcx];
+        xor r8, r8;
+        mov_b r8, [rbx + rcx];
+        cmp rdx, r8;
+        jne teg_cn_no;
+        cmp rdx, 0;
+        je  teg_cn_yes;
+        add rcx, 1;
+        jmp teg_cn_byte;
+      teg_cn_yes:
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_cn_no:
+        mov rax, 1;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_system_forms : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "/system itself, a path under it, and that path behind '//' or '..' each reach the broker, whose refusal blocks them. rbx carries the step.",
+      block: {
+        push rbx;
+        mov rdi, ELVU_ERR_DENIED;
+        xor esi, esi;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_BARE];
+        call teg_gate;
+        cmp rax, 1;                      // RE_BLOCKED
+        jne teg_sf_fail;
+        mov rbx, 2;
+        lea rdi, [rip + TEG_UNDER];
+        call teg_gate;
+        cmp rax, 1;
+        jne teg_sf_fail;
+        mov rbx, 3;
+        lea rdi, [rip + TEG_DSLASH];
+        call teg_gate;
+        cmp rax, 1;
+        jne teg_sf_fail;
+        mov rbx, 4;
+        lea rdi, [rip + TEG_DOTDOT];
+        call teg_gate;
+        cmp rax, 1;
+        jne teg_sf_fail;
+        mov rbx, 5;
+        mov rax, [rip + _teg_requests];
+        cmp rax, 4;
+        jne teg_sf_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_sf_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let elevate_gate_case_system_lookalikes : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "/systemx is a sibling and /home/system/x only names system further down, so neither asks the broker. rbx carries the step.",
+      block: {
+        push rbx;
+        mov rdi, ELVU_ERR_DENIED;
+        xor esi, esi;
+        call teg_begin;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_SYSX];
+        call teg_gate;
+        cmp rax, 0;                      // RE_PROCEED
+        jne teg_sl_fail;
+        mov rbx, 2;
+        lea rdi, [rip + TEG_HOMESYS];
+        call teg_gate;
+        cmp rax, 0;
+        jne teg_sl_fail;
+        mov rbx, 3;
+        mov rax, [rip + _teg_requests];
+        cmp rax, 0;
+        jne teg_sl_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_sl_fail:
+        mov rax, rbx;
+        pop rbx;
+        ret
+      }
+    }
+
+  pub let resolve_case_canonical : () -> u64 !{mem} @{} =
+    fn () -> unsafe {
+      effects: {mem}, capabilities: {},
+      justification: "Repeated slashes collapse, '.' drops, '..' pops a segment but stops at '/', a trailing '/' goes, and names that merely start with dots stay. rbx carries the step.",
+      block: {
+        push rbx;
+        mov rbx, 1;
+        lea rdi, [rip + TEG_DOTDOT];
+        lea rsi, [rip + TEG_UNDER];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        mov rbx, 2;
+        mov rax, [rip + rm_resolved_len];
+        cmp rax, 9;                      // "/system/x"
+        jne teg_rc_fail;
+        mov rbx, 3;
+        lea rdi, [rip + TEG_C1];
+        lea rsi, [rip + TEG_UNDER];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        mov rbx, 4;
+        lea rdi, [rip + TEG_C2];
+        lea rsi, [rip + TEG_ROOT];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        mov rbx, 5;
+        lea rdi, [rip + TEG_C3];
+        lea rsi, [rip + TEG_ROOT];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        mov rbx, 6;
+        lea rdi, [rip + TEG_C4];
+        lea rsi, [rip + TEG_C4];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        mov rbx, 7;
+        lea rdi, [rip + TEG_ROOT];
+        lea rsi, [rip + TEG_ROOT];
+        call teg_canon;
+        cmp rax, 0;
+        jne teg_rc_fail;
+        xor eax, eax;
+        pop rbx;
+        ret;
+      teg_rc_fail:
+        mov rax, rbx;
+        pop rbx;
         ret
       }
     }
