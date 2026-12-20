@@ -2,19 +2,20 @@
 //
 // rm asks svc.elevate-broker for R_PDXFS_ADMIN before such a target is removed; RmPdxfs re-checks the
 // grant before every unlink and rmdir, and rm_remove_body gives it up once the target is done. The
-// client is libpdx-elevate's ring-3 ElevateUser; the kernel claims rm's reply endpoint at boot
-// (paideia-os ElevateBroker's reply endpoints).
+// client is libpdx-elevate's ring-3 ElevateUser; the broker knows rm by its send cap's badge and
+// answers on rm's own fresh reply endpoint.
 
 module Elevate = structure {
 
-  // Slot 10: send (direction 0) on the broker's endpoint 16; slot 11: receive (direction 1) on rm's
-  // reply endpoint 32 (paideia-os design/capabilities/loader-seeded-slot-allocation.md).
+  // CS_VIEW rows: rm names the kernel-held root volume (PDXFS_TXN_ROOT_VOLUME_SLOT), which a private
+  // cspace has no name for until paideia-os step 5. Row 10 sends to the broker badged 32 (rm's asker
+  // id); row 11 is a fresh reply endpoint (EP_FRESH).
   pub let _init_caps_count : u64 = 2
   pub let _init_caps : [u64; 4] = [
     0x0000000A0005000A,
-    0x0000000000000010,
+    0x0000002000000010,
     0x000000090005000B,
-    0x0000000000010020
+    0x000000000001FFFF
   ]
 
   // A match must end at a NUL or a '/', so "/systemic" is not under it.

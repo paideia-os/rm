@@ -474,6 +474,7 @@ module TestElevateGate = structure {
         cmp rax, 5;                      // KIND_IPC_ENDPOINT
         jne teg_sd_2;
         mov rax, [r11 + 8];
+        and rax, 0xFFFFFFFF;             // below the badge
         mov rcx, ELVU_BROKER_ENDPOINT;
         cmp rax, rcx;                    // direction 0 on the broker's endpoint
         jne teg_sd_3;

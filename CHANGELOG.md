@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.2.0 — 2026-12-19
+
+- The broker cap (row 10) carries badge 32 and row 11 is a fresh reply endpoint (EP_FRESH); with libpdx-elevate 4.0.0 the request carries a reply handle (paideia-os per-task-cspace step 4, #2791). Stays CS_VIEW: rm names the kernel-held root volume row until paideia-os step 5.
+
 ## 2.1.0 — 2026-12-19
 
 - `resolve_target` canonicalises the joined path (`//`, `.`, `..`) before the gate and the removal read it, so neither can carry a target past the other.
