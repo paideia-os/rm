@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.3.0 — 2026-12-19
+
+- CS_PRIVATE: index 0 is the broker's kernel row (`KSVC_REF`, badge 32), index 1 a fresh reply endpoint, index 2 rm's own copy of the root volume, which `PDXFS_TXN_ROOT_VOLUME_SLOT` now names (paideia-os per-task-cspace step 5). Needs libpdx-elevate 5.0.0.
+
 ## 2.2.0 — 2026-12-19
 
 - The broker cap (row 10) carries badge 32 and row 11 is a fresh reply endpoint (EP_FRESH); with libpdx-elevate 4.0.0 the request carries a reply handle (paideia-os per-task-cspace step 4, #2791). Stays CS_VIEW: rm names the kernel-held root volume row until paideia-os step 5.

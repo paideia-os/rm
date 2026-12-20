@@ -2,7 +2,7 @@
 
 **Wave:** R50 (Wave 2)
 **Current milestone:** M5 (signed 1.0.0 release) — complete
-**Version:** 2.2.0 (badged broker cap and a fresh reply endpoint; see CHANGELOG)
+**Version:** 2.3.0 (CS_PRIVATE on KSVC_REF caps, its own root-volume copy; see CHANGELOG)
 
 See `design/tooling/r49-r50-plan.md` §5.8 in paideia-os for the full
 breakdown.

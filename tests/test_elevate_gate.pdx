@@ -465,7 +465,7 @@ module TestElevateGate = structure {
       justification: "Reads the sidecar the loader reads, field by field.",
       block: {
         mov rax, [rip + _init_caps_count];
-        cmp rax, 2;
+        cmp rax, 0x10003;                // CS_PRIVATE, three entries
         jne teg_sd_1;
         lea r11, [rip + _init_caps];
         mov rax, [r11 + 0];
@@ -475,8 +475,8 @@ module TestElevateGate = structure {
         jne teg_sd_2;
         mov rax, [r11 + 8];
         and rax, 0xFFFFFFFF;             // below the badge
-        mov rcx, ELVU_BROKER_ENDPOINT;
-        cmp rax, rcx;                    // direction 0 on the broker's endpoint
+        mov rcx, ELVU_BROKER_KSVC;
+        cmp rax, rcx;                    // KSVC_ELEVATE_SEND under KSVC_REF
         jne teg_sd_3;
         mov rax, [r11 + 16];
         shr rax, 16;

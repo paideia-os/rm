@@ -106,7 +106,7 @@ module Pdxfs = structure {
       }
     }
 
-  // pdxfs_txn_open_root(mode) -> txn cap_slot | -errno: a txn on the root volume, through its kernel-held cap.
+  // pdxfs_txn_open_root(mode) -> txn cap_slot | -errno: a txn on the root volume, through this image's copy of it.
   pub let pdxfs_txn_open_root : (u64) -> u64 !{mem, sysreg} @{} =
     fn (mode: u64) -> unsafe {
       effects: {mem, sysreg}, capabilities: {},
@@ -114,7 +114,7 @@ module Pdxfs = structure {
       block: {
         sub rsp, 8;
         mov rsi, rdi;                      // mode
-        mov rdi, 176;                      // PdxfsTxn::PDXFS_TXN_ROOT_VOLUME_SLOT
+        mov rdi, PDXFS_TXN_ROOT_VOLUME_SLOT;
         call pdxfs_txn_begin;
         add rsp, 8;
         ret

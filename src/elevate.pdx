@@ -7,15 +7,17 @@
 
 module Elevate = structure {
 
-  // CS_VIEW rows: rm names the kernel-held root volume (PDXFS_TXN_ROOT_VOLUME_SLOT), which a private
-  // cspace has no name for until paideia-os step 5. Row 10 sends to the broker badged 32 (rm's asker
-  // id); row 11 is a fresh reply endpoint (EP_FRESH).
-  pub let _init_caps_count : u64 = 2
-  pub let _init_caps : [u64; 4] = [
-    0x0000000A0005000A,
-    0x0000002000000010,
-    0x000000090005000B,
-    0x000000000001FFFF
+  // CS_PRIVATE (header byte +2), KSVC_REF entries (paideia-os ksvc.pdx): index 0 sends to the broker badged
+  // 32 (rm's asker id); index 1 is a fresh reply endpoint (EP_FRESH); index 2 is rm's own copy of the root
+  // volume (PdxfsTxn::PDXFS_TXN_ROOT_VOLUME_SLOT).
+  pub let _init_caps_count : u64 = 0x10003
+  pub let _init_caps : [u64; 6] = [
+    0x0000000A00050000,
+    0x8000002000000005,
+    0x0000000900050001,
+    0x000000000001FFFF,
+    0x0000043B01A00002,
+    0x8000000000000000
   ]
 
   // A match must end at a NUL or a '/', so "/systemic" is not under it.

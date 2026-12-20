@@ -23,13 +23,13 @@
 //   - No function bodies -> no register plan, no encoder guardrails.
 //   - Array size == literal byte count INCLUDING NUL:
 //       "rm\0"    = 3 bytes
-//       "2.2.0\0" = 6 bytes
+//       "2.3.0\0" = 6 bytes
 //   - Both symbols `pub let` (public + immutable = .rodata) so the
 //     linker can resolve libpdx-argv's UND refs against them.
 
 module ToolIdent = structure {
 
   pub let PDX_TOOL_NAME    : [u8; 3] = "rm\0"
-  pub let PDX_TOOL_VERSION : [u8; 6] = "2.2.0\0"
+  pub let PDX_TOOL_VERSION : [u8; 6] = "2.3.0\0"
 
 }

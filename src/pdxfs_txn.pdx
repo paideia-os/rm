@@ -93,8 +93,8 @@ module PdxfsTxn = structure {
   pub let SYS_PDXFS_TXN_ABORT  : u64 = 105
   pub let SYS_PDXFS_UNDO_WRITE : u64 = 107
 
-  // paideia-os MBOT_ROOT_VOLUME_CAP_SLOT: the boot root volume's kernel-held cap, which any task may name.
-  pub let PDXFS_TXN_ROOT_VOLUME_SLOT : u64 = 176
+  // The root volume: index 2 of Elevate::_init_caps, this image's copy of paideia-os KSVC_ROOT_VOLUME.
+  pub let PDXFS_TXN_ROOT_VOLUME_SLOT : u64 = 2
 
   // pdxfs_txn_begin(parent_slot, mode) -> txn_slot_or_errno: paideia-os
   // design/user/syscall-table.md row 70; paideia-os canaries.tsv pins
