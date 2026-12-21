@@ -6,9 +6,6 @@
 
 module Resolve = structure {
 
-  // -- Syscall id (mirror of dispatch.pdx sysno 86 landing) -----------
-  pub let SYSCALL_GETCWD : u64 = 86
-
   // -- Path-length cap. Matches SYS_GETCWD_PATH_MAX (256) and the
   //    sys_unlink_body path-scratch cap (255 + NUL) so the join buffer
   //    can safely feed pdxfs_unlink/pdxfs_rmdir.
@@ -157,7 +154,7 @@ module Resolve = structure {
         // ---- Relative path: sys_getcwd + join ----------------------
         lea rdi, [rip + _rm_cwd_scratch];
         mov rsi, 256;
-        mov rax, SYSCALL_GETCWD;
+        mov rax, SYS_GETCWD;
         syscall;
         cmp rax, 0;
         jle rm_resolve_fail;                   // -errno, or nothing written

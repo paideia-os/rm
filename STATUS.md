@@ -2,7 +2,7 @@
 
 **Wave:** R50 (Wave 2)
 **Current milestone:** M5 (signed 1.0.0 release) — complete
-**Version:** 2.3.0 (CS_PRIVATE on KSVC_REF caps, its own root-volume copy; see CHANGELOG)
+**Version:** 2.4.0 (syscall numbers from KernelIface; see CHANGELOG)
 
 See `design/tooling/r49-r50-plan.md` §5.8 in paideia-os for the full
 breakdown.

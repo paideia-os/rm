@@ -38,11 +38,6 @@
 
 module Print = structure {
 
-  // -- Syscall number for sys_write in paideia-os. --
-  // Mirrors the dispatch table at src/kernel/core/syscall/dispatch.pdx
-  // (paideia-os): id 1 (write) with fd 1,2 fast-pathed to UART.
-  pub let SYSCALL_WRITE : u64 = 1
-
   // File descriptors. paideia-os init seeds fd 0 (stdin), fd 1 (stdout),
   // fd 2 (stderr) at first ring-3 entry (see enter_user.pdx §7 in
   // paideia-os). rm inherits these across sys_execve.
@@ -81,7 +76,7 @@ module Print = structure {
         mov rdx, rsi;                       // syscall arg 3 = len
         mov rsi, rdi;                       // syscall arg 2 = buf_ptr
         mov rdi, 1;                         // syscall arg 1 = FD_STDOUT
-        mov rax, 1;                         // SYSCALL_WRITE
+        mov rax, SYS_WRITE;
         syscall;
         ret;
       }
@@ -107,7 +102,7 @@ module Print = structure {
         mov rdx, rsi;                       // syscall arg 3 = len
         mov rsi, rdi;                       // syscall arg 2 = buf_ptr
         mov rdi, 2;                         // syscall arg 1 = FD_STDERR
-        mov rax, 1;                         // SYSCALL_WRITE
+        mov rax, SYS_WRITE;
         syscall;
         ret;
       }

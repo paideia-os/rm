@@ -3,8 +3,6 @@
 
 module Pipe = structure {
 
-  pub let SYS_SEMANTIC_SEND : u64 = 115
-
   // semantic_send(schema, record_ptr, record_len) -> 0 or -errno.
   pub let semantic_send : (u64, u64, u64) -> u64 !{mem, sysreg} @{} =
     fn (schema: u64) (record_ptr: u64) (record_len: u64) -> unsafe {

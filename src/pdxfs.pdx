@@ -44,15 +44,7 @@
 
 module Pdxfs = structure {
 
-  // -- Syscall ids ----------------------------------------------------
-  // Mirror src/kernel/core/syscall/dispatch.pdx (paideia-os):
-  //   80 = sys_rmdir (rsi=path_va, rdx=path_len)
-  //   81 = sys_unlink (rsi=path_va, rdx=path_len)
-  // dispatch_rmdir / dispatch_unlink SysV-shuffle rsi->rdi, rdx->rsi
-  // before the body call, so the ring-3 shape from userspace is
-  // rdi=path_va, rsi=path_len at SYSCALL.
-  pub let SYSCALL_UNLINK : u64 = 81
-  pub let SYSCALL_RMDIR  : u64 = 80
+  // SYS_UNLINK and SYS_RMDIR (KernelIface) take rdi=path_va, rsi=path_len.
 
   // pdxfs_unlink(path_va, path_len) -> 0, a negative errno, or the ELVU_ERR_* of a refused grant.
   pub let pdxfs_unlink : (u64, u64) -> u64 !{mem, sysreg} @{} =
@@ -70,7 +62,7 @@ module Pdxfs = structure {
         jne pdxfs_ul_out;
         mov rdi, rbx;
         mov rsi, r12;
-        mov rax, 81;                       // SYSCALL_UNLINK
+        mov rax, SYS_UNLINK;
         syscall;
       pdxfs_ul_out:
         add rsp, 8;
@@ -96,7 +88,7 @@ module Pdxfs = structure {
         jne pdxfs_rd_out;
         mov rdi, rbx;
         mov rsi, r12;
-        mov rax, 80;                       // SYSCALL_RMDIR
+        mov rax, SYS_RMDIR;
         syscall;
       pdxfs_rd_out:
         add rsp, 8;

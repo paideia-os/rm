@@ -5,6 +5,10 @@ Every rm release follows semver (design/tooling/plan.md §D4). The
 design/tooling/r49-r50-plan.md §5.8); every subsequent entry adds one
 line to the top under the same shape.
 
+## 2.4.0 — 2026-12-20
+
+- Syscall numbers come from paideia-os's `KernelIface`; the `SYS_*` and `SYSCALL_*` copies are gone (paideia-os#2814). libpdx-elevate 5.1.0 needs `kernel_iface.o` in the link, which defines the same names. Needs libpdx-elevate 5.1.0.
+
 ## 2.3.0 — 2026-12-19
 
 - CS_PRIVATE: index 0 is the broker's kernel row (`KSVC_REF`, badge 32), index 1 a fresh reply endpoint, index 2 rm's own copy of the root volume, which `PDXFS_TXN_ROOT_VOLUME_SLOT` now names (paideia-os per-task-cspace step 5). Needs libpdx-elevate 5.0.0.

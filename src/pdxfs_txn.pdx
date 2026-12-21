@@ -86,13 +86,6 @@
 
 module PdxfsTxn = structure {
 
-  // -- Syscall numbers (mirror design/user/syscall-table.md; see the
-  //    file-header sysno-correction note above). ----------------------
-  pub let SYS_PDXFS_TXN_OPEN   : u64 = 70
-  pub let SYS_PDXFS_TXN_COMMIT : u64 = 104
-  pub let SYS_PDXFS_TXN_ABORT  : u64 = 105
-  pub let SYS_PDXFS_UNDO_WRITE : u64 = 107
-
   // The root volume: index 2 of Elevate::_init_caps, this image's copy of paideia-os KSVC_ROOT_VOLUME.
   pub let PDXFS_TXN_ROOT_VOLUME_SLOT : u64 = 2
 
@@ -104,7 +97,7 @@ module PdxfsTxn = structure {
       effects: {mem, sysreg}, capabilities: {},
       justification: "Row 70 takes two arguments, which SysV already leaves in rdi and rsi, so the trampoline only names the sysno.",
       block: {
-        mov rax, 70;                       // SYS_PDXFS_TXN_OPEN
+        mov rax, SYS_PDXFS_TXN_OPEN;
         syscall;
         ret
       }
@@ -146,7 +139,7 @@ module PdxfsTxn = structure {
       justification: "rm.R90 (rm#31) pdxfs_txn_add_unlink trampoline. Real syscall (sysno 107 = sys_pdxfs_undo_write, design/user/syscall-table.md row 107; landed R90-XREPO.010.M1-004, paideia-os #2112 lineage). Named add_unlink at rm's call-site vocabulary (stage the pre-image of a file about to be unlinked so a TXN abort can restore it) while forwarding verbatim to the real undo-write syscall -- see file header 'pdxfs_txn_add_unlink naming'. Arity 5 requires the SysV-rcx-to-syscall-r10 shuffle (`mov r10, rcx`) for arg4 (len); arg5 (kbuf_ptr) stays in r8, which SYSCALL does not clobber. kbuf_ptr is a plain user-space pointer -- the dispatch shim performs the KPTI bounce for user callers per row 107's own documented split, so no manual bounce is needed at this call site. Return: 0 on success, negative-errno u64 on failure (-EBADF bad cap slot, -EINVAL row not OPEN or len outside (0, 4064], -ENOSPC per-row buffer/record-cap exhausted). MUST be called before the corresponding mutation -- sys_pdxfs_txn_abort replays every staged record in reverse to restore each pre-image. Leaf; sysreg for the SYSCALL clobber. No push/pop parity to preserve.",
       block: {
         mov r10, rcx;                      // SysV rcx -> syscall r10 (arg4 = len)
-        mov rax, 107;                      // SYS_PDXFS_UNDO_WRITE
+        mov rax, SYS_PDXFS_UNDO_WRITE;
         syscall;
         ret
       }
@@ -171,7 +164,7 @@ module PdxfsTxn = structure {
       effects: {mem, sysreg}, capabilities: {},
       justification: "rm.R90 (rm#31) pdxfs_txn_commit trampoline. Real syscall (sysno 104 = sys_pdxfs_txn_commit, design/user/syscall-table.md row 104; landed R90-XREPO.010.M1-003, paideia-os #2111 lineage). Arity 1, no r10 shuffle. Return: 0 on success, negative-errno u64 on failure (-EBADF bad cap slot; journal/transition sentinels forwarded verbatim). Row release + cap-slot clear are DEFERRED to a future sys_pdxfs_txn_close per the table row's own note -- see pdxfs_txn_free's STUB below. Leaf; sysreg for the SYSCALL clobber.",
       block: {
-        mov rax, 104;                      // SYS_PDXFS_TXN_COMMIT
+        mov rax, SYS_PDXFS_TXN_COMMIT;
         syscall;
         ret
       }
@@ -194,7 +187,7 @@ module PdxfsTxn = structure {
       effects: {mem, sysreg}, capabilities: {},
       justification: "rm.R90 (rm#31) pdxfs_txn_abort trampoline. Real syscall (sysno 105 = sys_pdxfs_txn_abort, design/user/syscall-table.md row 105; landed R90-XREPO.010.M1-003, paideia-os #2111 lineage). Arity 1, no r10 shuffle. Return: 0 on success, negative-errno u64 on failure (-EBADF bad cap slot). The kernel replays every pre-image staged via sys_pdxfs_undo_write (pdxfs_txn_add_unlink above) in reverse order before transitioning the row OPEN -> ABORTED, per row 107's documented contract. Leaf; sysreg for the SYSCALL clobber.",
       block: {
-        mov rax, 105;                      // SYS_PDXFS_TXN_ABORT
+        mov rax, SYS_PDXFS_TXN_ABORT;
         syscall;
         ret
       }
